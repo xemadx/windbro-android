@@ -60,14 +60,26 @@ class WindBroUiTest {
     }
 
     private fun screenshot(name: String) {
+        // MediaStore Pictures survive the post-test uninstall, unlike
+        // app-specific external files, so CI can pull them afterwards.
         runCatching {
             val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-            val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "$name.png")
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+                put(
+                    android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    "Pictures/WindBroScreenshots",
+                )
+            }
+            val uri = context.contentResolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values
+            ) ?: return
             val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
-            FileOutputStream(File(dir, "$name.png")).use { out ->
+            context.contentResolver.openOutputStream(uri)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             }
-        }
+        }.onFailure { android.util.Log.w("WindBroTest", "screenshot $name failed", it) }
     }
 
     private fun login(username: String = "demo") {

@@ -6,7 +6,7 @@ adb logcat -c
 gradle :app:connectedDebugAndroidTest --stacktrace
 TEST_STATUS=$?
 mkdir -p screenshots
-adb pull /sdcard/Android/data/app.windbro/files/screenshots/. screenshots/ || echo "no screenshots pulled"
+adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"
 adb logcat -d > logcat.txt || true
 ls -lh screenshots/ || true
 if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then

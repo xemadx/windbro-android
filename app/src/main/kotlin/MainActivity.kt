@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                             is ConnectionState.Connecting,
                             is ConnectionState.Probing -> vm.disconnect()
                             else -> {
-                                if (Build.VERSION.SDK_INT >= 33 &&
+                                if (!fakeMode && Build.VERSION.SDK_INT >= 33 &&
                                     ContextCompat.checkSelfPermission(
                                         this@MainActivity,
                                         Manifest.permission.POST_NOTIFICATIONS,
