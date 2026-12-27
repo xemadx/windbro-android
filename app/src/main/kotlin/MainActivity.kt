@@ -20,12 +20,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val fakeMode = intent?.getBooleanExtra(EXTRA_FAKE, false) == true
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7)
-        }
         setContent {
             val vm: AppViewModel = viewModel()
             LaunchedEffect(Unit) { vm.init(fakeMode) }
@@ -56,6 +50,16 @@ class MainActivity : ComponentActivity() {
                             is ConnectionState.Connecting,
                             is ConnectionState.Probing -> vm.disconnect()
                             else -> {
+                                if (Build.VERSION.SDK_INT >= 33 &&
+                                    ContextCompat.checkSelfPermission(
+                                        this@MainActivity,
+                                        Manifest.permission.POST_NOTIFICATIONS,
+                                    ) != PackageManager.PERMISSION_GRANTED
+                                ) {
+                                    requestPermissions(
+                                        arrayOf(Manifest.permission.POST_NOTIFICATIONS), 7
+                                    )
+                                }
                                 val prepare = if (fakeMode) null else VpnService.prepare(this)
                                 if (prepare != null) {
                                     vpnPermissionLauncher.launch(prepare)

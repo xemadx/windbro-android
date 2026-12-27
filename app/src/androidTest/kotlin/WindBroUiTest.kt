@@ -42,9 +42,14 @@ class WindBroUiTest {
         TunnelBus.force(ConnectionState.Disconnected)
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         Store(context).clearSecretsAndCaches(everything = true)
+    }
+
+    private fun launch() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val intent = Intent(context, MainActivity::class.java)
             .putExtra(MainActivity.EXTRA_FAKE, true)
         scenario = ActivityScenario.launch(intent)
+        composeRule.waitForIdle()
     }
 
     @After
@@ -65,6 +70,7 @@ class WindBroUiTest {
     }
 
     private fun login(username: String = "demo") {
+        // activity already launched by launch()
         composeRule.onNodeWithTag("username_field").performTextInput(username)
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performClick()
@@ -77,6 +83,7 @@ class WindBroUiTest {
 
     @Test
     fun loginFormShowsAndSignsIn() {
+        launch()
         composeRule.onNodeWithText("WindBro").assertIsDisplayed()
         composeRule.onNodeWithTag("username_field").assertIsDisplayed()
         composeRule.onNodeWithTag("password_field").assertIsDisplayed()
@@ -89,6 +96,7 @@ class WindBroUiTest {
 
     @Test
     fun captchaFlowWithMock() {
+        launch()
         composeRule.onNodeWithTag("username_field").performTextInput("captcha")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performClick()
@@ -112,6 +120,7 @@ class WindBroUiTest {
 
     @Test
     fun serverListFlagsSearchAndPing() {
+        launch()
         login()
         composeRule.onNodeWithTag("selected_server_card").performClick()
         composeRule.onNodeWithTag("server_list").assertIsDisplayed()
@@ -137,6 +146,7 @@ class WindBroUiTest {
 
     @Test
     fun connectDisconnectWithFakeTunnelAndRapidTaps() {
+        launch()
         login()
         // Rapid repeated taps must not crash or freeze the app.
         repeat(20) {
@@ -172,6 +182,7 @@ class WindBroUiTest {
 
     @Test
     fun rotationAndRecreationKeepState() {
+        launch()
         login()
         scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
         composeRule.waitForIdle()
@@ -196,6 +207,7 @@ class WindBroUiTest {
 
     @Test
     fun settingsLanguageAndBackNavigation() {
+        launch()
         login()
         composeRule.onNodeWithTag("settings_button").performClick()
         composeRule.onNodeWithTag("allow_lan_switch").assertIsDisplayed()
