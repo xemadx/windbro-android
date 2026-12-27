@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
@@ -243,7 +244,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(NOTIFICATION_ID, notification, FOREGROUND_SERVICE_TYPE)
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
@@ -377,8 +378,6 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_STOP = "app.windbro.STOP"
         private const val CHANNEL_ID = "vpn"
         private const val NOTIFICATION_ID = 1
-        // android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED
-        private const val FOREGROUND_SERVICE_TYPE = 1024
 
         internal fun parseProbeIp(body: String): String? {
             val candidate = body.lineSequence()
