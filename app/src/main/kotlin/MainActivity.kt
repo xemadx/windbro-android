@@ -10,19 +10,19 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
-import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val fakeMode = intent?.getBooleanExtra(EXTRA_FAKE, false) == true
+        // Initialize before first composition so a fast tap can never race
+        // the fake/real repository selection or session restore.
+        val vm = androidx.lifecycle.ViewModelProvider(this)[AppViewModel::class.java]
+        vm.init(fakeMode)
         setContent {
-            val vm: AppViewModel = viewModel()
-            LaunchedEffect(Unit) { vm.init(fakeMode) }
             val state by vm.state.collectAsState()
             val connection by vm.connection.collectAsState()
 
