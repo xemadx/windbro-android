@@ -1,0 +1,230 @@
+name: Android
+
+on:
+  push:
+    branches: [compose-redesign]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SING_BOX_TAG: v1.14.11
+  LIBBOX_CACHE_KEY: libbox-v1.14.11-dd41fd8-ndk28-go1.25.5-arm64-amd64-v1
+
+jobs:
+  build:
+    name: Unit tests, lint, release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@7a6d8a8234af8eb26422e24e3006232cccaa061b # v4.6.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # Branch builds may reuse a libbox built by this workflow from the
+      # pinned sing-box commit; the cache key pins tag+commit+toolchain
+      # and the AAR hash is verified against the stored hash on restore.
+      # Tag (release) builds never restore the cache: libbox is rebuilt
+      # from source every time.
+      - name: Restore libbox cache (branch builds only)
+        id: libbox-cache
+        if: github.ref_type != 'tag'
+        uses: actions/cache/restore@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+        with:
+          path: |
+            app/libs/libbox.aar
+            app/libs/libbox.aar.sha256
+          key: ${{ env.LIBBOX_CACHE_KEY }}
+
+      - name: Verify cached libbox hash
+        if: steps.libbox-cache.outputs.cache-hit == 'true'
+        run: |
+          cd app/libs && sha256sum -c libbox.aar.sha256 && ls -lh libbox.aar
+
+      - uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.25.5"
+          cache: false
+
+      - name: Build libbox.aar from pinned sing-box source
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        run: |
+          bash tools/build_libbox.sh /tmp/sing-box-src "$GITHUB_WORKSPACE/app/libs/libbox.aar"
+          cd app/libs && sha256sum libbox.aar > libbox.aar.sha256 && cat libbox.aar.sha256
+
+      - name: Save libbox cache (branch builds only)
+        if: github.ref_type != 'tag' && steps.libbox-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+        with:
+          path: |
+            app/libs/libbox.aar
+            app/libs/libbox.aar.sha256
+          key: ${{ env.LIBBOX_CACHE_KEY }}
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Unit tests
+        run: gradle :app:testReleaseUnitTest --stacktrace
+
+      - name: Lint
+        run: gradle :app:lintRelease --stacktrace
+
+      - name: Assemble release APK (R8 + shrink)
+        env:
+          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PATH" ]; then
+            echo "::warning::No release keystore configured; APK is signed with the debug/test key for personal testing only."
+          fi
+          gradle :app:assembleRelease --stacktrace
+
+      - name: APK info and checksums
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/release/app-release.apk dist/WindBro-2.0.0-beta.1.apk
+          cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
+          cd dist
+          sha256sum WindBro-2.0.0-beta.1.apk | tee SHA256SUMS
+          ls -lh
+          echo "### APK" >> "$GITHUB_STEP_SUMMARY"
+          echo "- WindBro-2.0.0-beta.1.apk $(stat -c%s WindBro-2.0.0-beta.1.apk) bytes" >> "$GITHUB_STEP_SUMMARY"
+          echo "- SHA256 $(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_STEP_SUMMARY"
+          echo "- libbox: sing-box $SING_BOX_TAG built from source (pinned commit prefix dd41fd8)" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: windbro-apk
+          path: dist/
+          if-no-files-found: error
+
+      - name: Upload test and lint reports
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: build-reports
+          path: |
+            app/build/reports/
+            app/build/test-results/
+          if-no-files-found: ignore
+
+  emulator:
+    name: Emulator instrumented tests + screenshots
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    needs: build
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-java@7a6d8a8234af8eb26422e24e3006232cccaa061b # v4.6.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Restore libbox cache
+        id: libbox-cache
+        uses: actions/cache/restore@d4323d4df104b026a6aa633fdb11d772146be0bf # v4.2.2
+        with:
+          path: |
+            app/libs/libbox.aar
+            app/libs/libbox.aar.sha256
+          key: ${{ env.LIBBOX_CACHE_KEY }}
+
+      - name: Verify cached libbox hash
+        if: steps.libbox-cache.outputs.cache-hit == 'true'
+        run: cd app/libs && sha256sum -c libbox.aar.sha256
+
+      - uses: actions/setup-go@f111f3307d8850f501ac008e886eec1fd1932a34 # v5.3.0
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.25.5"
+          cache: false
+
+      - name: Build libbox.aar from pinned sing-box source
+        if: steps.libbox-cache.outputs.cache-hit != 'true'
+        run: bash tools/build_libbox.sh /tmp/sing-box-src "$GITHUB_WORKSPACE/app/libs/libbox.aar"
+
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run instrumented tests on emulator
+        uses: ReactiveCircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb logcat -c
+            gradle :app:connectedDebugAndroidTest --stacktrace
+            mkdir -p screenshots
+            adb pull /sdcard/Android/data/app.windbro/files/screenshots/. screenshots/ || echo "no screenshots pulled"
+            adb logcat -d > logcat.txt || true
+            ls -lh screenshots/ || true
+            if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then echo "CRASH OR ANR FOUND IN LOGCAT"; exit 1; fi
+            echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
+
+      - name: Upload screenshots and logcat
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: emulator-evidence
+          path: |
+            screenshots/
+            logcat.txt
+            app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
+          if-no-files-found: ignore
+
+  release:
+    name: Publish release
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    needs: [build, emulator]
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: windbro-apk
+          path: dist
+      - uses: actions/download-artifact@95815c38cf2ff2164869cbab79da8d1f422bc89e # v4.2.1
+        with:
+          name: emulator-evidence
+          path: evidence
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -R dist evidence || true
+          mkdir -p release-assets
+          cp dist/WindBro-2.0.0-beta.1.apk release-assets/
+          cp dist/SHA256SUMS release-assets/
+          cp dist/libbox.aar.sha256 release-assets/ || true
+          find evidence -name "*.png" -exec cp {} release-assets/ \; || true
+          cd release-assets && ls -lh && sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "WindBro Android $GITHUB_REF_NAME" \
+            --notes "Compose redesign (Persian RTL + English), sing-box 1.14.11 libbox built from pinned source in CI, emulator instrumented tests green. Signed with the debug/test key unless a release keystore secret is configured — personal testing build. Verify with SHA256SUMS."
