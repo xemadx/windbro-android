@@ -1,79 +1,84 @@
-# WindBro for Android
+# WindBro Android — Compose redesign
 
-An unofficial Windscribe client for Android, written in Kotlin and powered by [sing-box](https://github.com/SagerNet/sing-box). It's the Android version of WindBro for Windows.
+Native Kotlin + Jetpack Compose (Material 3) redesign of WindBro: a
+personal client that routes traffic through Windscribe's HTTPS proxy
+servers (port 443) using sing-box (`libbox`) behind Android's
+`VpnService` TUN. Persian RTL UI by default, English toggle, Vazirmatn
+font, real country flags.
 
-## Features
+> Personal testing build. Use your own Windscribe account. This is an
+> unofficial client; Windscribe's terms may restrict it and the private
+> API can change. No real-account testing is done in CI — tests use a
+> deterministic fake repository and fake tunnel.
 
-- Sign in with your Windscribe account, including 2FA and the slider captcha
-- Server list with country flags
-- Search by country or city
-- Ping all servers and sort them by speed
-- One-tap connect and disconnect
-- Saved session encrypted with the Android Keystore (your password isn't saved)
+## Version
 
-## Requirements
+- App: **2.0.0-beta.1** (versionCode 20001), branch `compose-redesign`
+- Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
+  official source at the pinned release tag/commit (prefix `dd41fd8`),
+  NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
+  is downloaded. Branch builds may reuse a CI-built cache keyed by
+  tag+commit+toolchain with SHA-256 verification on restore; tag
+  (release) builds always rebuild from source. See
+  `tools/build_libbox.sh` and `.github/workflows/android.yml`.
+- Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
+  secrets are configured. That is fine for personal sideloading, it is
+  **not** a production signing identity.
 
-- Android 8.0 or newer
-- A 64-bit ARM (arm64) device
-- A Windscribe account
+## Security notes (vs the old Android build)
 
-## Install
+- Proxy hostnames are allowlisted (windscribe.com, totallyacdn.com,
+  whiskergalaxy.com, deepstateplatypus.com, staticnetcontent.com) with
+  strict DNS-label validation; hostile hosts are dropped from the
+  server list and re-checked at config time.
+- API domains are hardcoded (`api.`/`assets.` on windscribe.com and
+  totallyacdn.com), redirects refused, responses capped at 2 MiB,
+  strict parsing, captcha images/solutions bounds-checked.
+- The app itself is **not** excluded from the tunnel: API/ping traffic
+  goes through the VPN (libbox protects its own sockets). "Connected"
+  is only shown after a real HTTPS public-IP probe through the tunnel
+  succeeds; otherwise the tunnel is torn down and the state is Failed.
+- No local proxy inbound, no process/package bypass rules, public UDP
+  rejected, DNS hijacked to fake-IP + DoH-over-proxy, IPv6 routed.
+  Private/LAN destinations only bypass with the explicit LAN setting
+  (default off).
+- Session hash only, AES-GCM with an Android Keystore key. Password and
+  2FA are never stored or logged. Logs/diagnostics are redacted.
+  Sign-out deletes the server session and wipes local session, logs and
+  the fake-IP cache. Backup is disabled.
+- Kill switch: Android does not allow a true in-app kill switch. Use
+  system VPN settings → Always-on VPN + "Block connections without
+  VPN" (the app links there). If the system restarts the service with
+  no configuration (no stored proxy credentials), it reports honestly
+  instead of pretending to be connected.
 
-1. Download the APK from [Releases](../../releases).
-2. Open it on your phone and allow installing from that source.
-3. Sign in, pick a server and accept the VPN prompt.
-4. Check your IP in a browser to confirm the connection.
+## Build & test (CI)
 
-## Limitations
+GitHub Actions (`.github/workflows/android.yml`, pinned action SHAs,
+minimal permissions) on `compose-redesign`, tags `v*`, and manual
+dispatch:
 
-- UDP traffic is blocked, so some calls and games won't work.
-- "Connected" means the VPN engine has started. It doesn't guarantee the server is reachable.
+1. Build libbox from pinned source.
+2. Unit tests (allowlist, captcha bounds, API parsing, config
+   invariants, state machine, redaction), lint, `assembleRelease`
+   (R8 + resource shrinking), APK SHA-256.
+3. Emulator (API 34, x86_64) instrumented Compose tests: login form,
+   mock captcha drag, server list with flags, search, ping mock,
+   connect/disconnect with fake tunnel, rapid taps, rotation/process
+   recreation, back navigation, sign-out; logcat crash/ANR check;
+   screenshots uploaded as artifacts.
+4. On tags: GitHub release with APK + `SHA256SUMS` + screenshots.
 
-## Troubleshooting
+## Assets
 
-- Turn off **Private DNS** and any other VPN on your phone.
-- Try another server.
-- When opening an issue, remove usernames, passwords and session data from any logs.
+- Flags: flag-icons 7.5.0 (MIT, `tools/LICENSE-flag-icons`),
+  pre-rendered PNGs; regenerate with `tools/make_flags.py`.
+- Font: Vazirmatn (SIL OFL 1.1, `tools/LICENSE-vazirmatn`).
 
-## Build from source
+## Honest limits
 
-### GitHub Actions
-
-Every push builds a debug APK, available under the run's **Artifacts**. Pushing a tag such as `v0.1` publishes a signed release. For releases from your own fork, add these repository secrets:
-
-- `KEYSTORE_BASE64`: your keystore file, Base64 encoded
-- `KEYSTORE_PASSWORD`: its password (the key alias must be `windbro`)
-
-### Android Studio
-
-1. Install JDK 17, Go 1.25.5 or newer, Git and the Android NDK (28 recommended).
-2. Build `libbox.aar` from sing-box `v1.14.4`:
-
-   ```bash
-   git clone --depth 1 -b v1.14.4 https://github.com/SagerNet/sing-box
-   cd sing-box
-   make lib_install
-   make lib_android
-   ```
-
-3. Copy `libbox.aar` into `app/libs/`.
-4. Open the project, set the Gradle JDK to 17 and run.
-
-On Windows, `make` may not be available, and `gomobile` 0.1.13 can crash on hidden environment variables. Building on Linux or with GitHub Actions avoids both.
-
-## Credits
-
-- [sing-box](https://github.com/SagerNet/sing-box), the tunnel engine
-- [acylicide/access](https://github.com/acylicide/access), the source of the API logic
-
-## More info
-
-WindBro is an independent project, not affiliated with or endorsed by Windscribe or sing-box. It uses Windscribe's private client API with your own account, so it can break if Windscribe changes that API, and Windscribe's terms of service may restrict it.
-
-## Disclaimer
-
-**Use at your own risk.** WindBro is provided "as is", without warranty of any kind. It may stop working, fail to protect your privacy or leak traffic, and using it could get your Windscribe account restricted or banned. You are responsible for following the laws where you live and Windscribe's terms of service. The developer isn't liable for any damage or loss from using this app.
-
-## License
-
-[GNU General Public License v3.0 or later](LICENSE). Third-party components keep their own licenses.
+- Not yet tested with a real account or on a real phone by the owner;
+  CI evidence is emulator + fake tunnel. The real tunnel path
+  (VpnService + libbox + probe) compiles and is wired, but only a
+  device test proves it end to end.
+- "Zero known bugs" is the claim, never "100% bug-free".

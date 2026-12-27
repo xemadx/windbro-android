@@ -1,47 +1,163 @@
 package app.windbro
 
-import android.content.Context
-import android.graphics.*
-import android.view.MotionEvent
-import android.view.View
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 
-/** The user drags the piece into the gap. Coordinates use the 221-wide units Windscribe expects. */
-class CaptchaView(context: Context, private val c: Captcha) : View(context) {
-    private fun bitmap(s: String) = android.util.Base64.decode(s, 0).let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-    private val bg = bitmap(c.background)
-    private val piece = bitmap(c.slider)
-    private val scale = 221f / bg.width
-    private val h = bg.height * scale
-    private var x0 = 0f
-    private var grab = 0f
-    val trailX = mutableListOf<Int>()
-    val trailY = mutableListOf<Int>()
-    val solution get() = Math.round(x0 / scale)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(37, 99, 235) }
+/** Slider captcha: drag the piece across the background. The solution and
+ *  trail are reported in Windscribe's 221-unit coordinate space and
+ *  bounds-checked again before submission (Validation.Captcha). */
+@Composable
+fun CaptchaView(
+    challenge: CaptchaChallenge,
+    strings: Strings,
+    busy: Boolean,
+    onSubmit: (solution: Int, trailX: List<Int>, trailY: List<Int>) -> Unit,
+) {
+    val background = remember(challenge) {
+        BitmapFactory.decodeByteArray(challenge.background, 0, challenge.background.size)
+    }
+    val slider = remember(challenge) {
+        BitmapFactory.decodeByteArray(challenge.slider, 0, challenge.slider.size)
+    }
+    var widthPx by remember { mutableFloatStateOf(1f) }
+    var dragPx by remember { mutableFloatStateOf(0f) }
+    val trailX = remember { mutableStateListOf<Int>() }
+    val trailY = remember { mutableStateListOf<Int>() }
+    val density = LocalDensity.current
 
-    override fun onMeasure(w: Int, hs: Int) {
-        val width = MeasureSpec.getSize(w)
-        setMeasuredDimension(width, ((h + 44) * width / 221f).toInt())
-    }
-    override fun onDraw(canvas: Canvas) {
-        canvas.scale(width / 221f, width / 221f)
-        canvas.drawBitmap(bg, null, RectF(0f, 0f, 221f, h), paint)
-        val top = c.top * scale
-        canvas.drawBitmap(piece, null, RectF(x0, top, x0 + piece.width * scale, top + piece.height * scale), paint)
-        canvas.drawCircle(x0 + 16, h + 26, 16f, paint)
-    }
-    override fun onTouchEvent(e: MotionEvent): Boolean {
-        val x = e.x * 221 / width
-        val y = e.y * 221 / width
-        if (e.action == MotionEvent.ACTION_DOWN) {
-            parent.requestDisallowInterceptTouchEvent(true)
-            grab = x - x0; trailX.clear(); trailY.clear()
-        } else if (e.action == MotionEvent.ACTION_MOVE) {
-            x0 = (x - grab).coerceIn(0f, 221 - piece.width * scale)
-            trailX.add(Math.round(x0)); trailY.add(Math.round(y))
-            if (trailX.size > 50) { trailX.removeAt(0); trailY.removeAt(0) }
-            invalidate()
+    fun toSpace(px: Float): Int =
+        (px / widthPx * Validation.Captcha.SPACE_WIDTH).roundToInt()
+            .coerceIn(0, Validation.Captcha.SPACE_WIDTH)
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(strings.captchaHint, style = MaterialTheme.typography.bodyMedium)
+        Spacer(Modifier.height(12.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+                .testTag("captcha_background").semantics { contentDescription = "captcha background" },
+        ) {
+            if (background != null) {
+                Image(
+                    bitmap = background.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxWidth().height(180.dp),
+                )
+            }
+            if (slider != null) {
+                val topDp = with(density) {
+                    (challenge.top / 400f * 180.dp.toPx()).toDp()
+                }
+                Image(
+                    bitmap = slider.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .offset { IntOffset(dragPx.roundToInt(), topDp.roundToPx()) }
+                        .size(52.dp),
+                )
+            }
         }
-        return true
+        Spacer(Modifier.height(16.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .testTag("captcha_slider_track").semantics { contentDescription = "captcha slider track" },
+        ) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(dragPx.roundToInt(), 4.dp.roundToPx()) }
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary)
+                    .testTag("captcha_slider_handle").semantics { contentDescription = "captcha slider handle" }
+                    .pointerInput(widthPx) {
+                        detectDragGestures(
+                            onDragStart = {
+                                trailX.clear(); trailY.clear()
+                                trailX += toSpace(dragPx); trailY += challenge.top
+                            },
+                            onDragEnd = {
+                                trailX += toSpace(dragPx); trailY += challenge.top
+                            },
+                        ) { change, dragAmount ->
+                            change.consume()
+                            val maxDrag = (widthPx - 56.dp.toPx()).coerceAtLeast(0f)
+                            dragPx = (dragPx + dragAmount.x).coerceIn(0f, maxDrag)
+                            if (trailX.size < Validation.Captcha.MAX_TRAIL - 1) {
+                                trailX += toSpace(dragPx)
+                                trailY += challenge.top
+                            }
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Button(
+            onClick = {
+                val solution = toSpace(dragPx)
+                val xs = (trailX + solution).take(Validation.Captcha.MAX_TRAIL)
+                val ys = (trailY + challenge.top).take(xs.size)
+                if (Validation.Captcha.validateSolution(solution, xs, ys)) {
+                    onSubmit(solution, xs, ys)
+                }
+            },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth().height(52.dp)
+                .testTag("captcha_submit").semantics { contentDescription = "captcha submit" },
+        ) {
+            Text(strings.captchaSubmit)
+        }
     }
 }

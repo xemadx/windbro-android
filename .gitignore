@@ -2,10 +2,10 @@
 .idea/
 .kotlin/
 build/
+app/build/
 app/libs/
 local.properties
-
 *.jks
 *.keystore
-
 *.hprof
+captures/

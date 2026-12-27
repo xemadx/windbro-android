@@ -1,36 +1,150 @@
 package app.windbro
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import java.io.File
 import java.security.KeyStore
-import javax.crypto.*
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Saves only the session hash, encrypted with a Keystore key. */
+/** Local storage. The session hash is the only secret kept, AES-GCM
+ *  encrypted with an Android Keystore key. Password and 2FA are never
+ *  stored. Sign-out wipes session, logs and the fake-IP cache. */
 class Store(context: Context) {
-    private val prefs = context.getSharedPreferences("s", Context.MODE_PRIVATE)
-    private fun key(): SecretKey {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey("wb", null) as SecretKey?)?.let { return it }
-        return KeyGenerator.getInstance("AES", "AndroidKeyStore").run {
-            init(KeyGenParameterSpec.Builder("wb", KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes("GCM").setEncryptionPaddings("NoPadding").build())
-            generateKey()
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences =
+        appContext.getSharedPreferences("windbro", Context.MODE_PRIVATE)
+
+    // --- session (Keystore-encrypted) ---
+    private fun secretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getEntry(KEY_ALIAS, null) as? KeyStore.SecretKeyEntry)?.let { return it.secretKey }
+        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+        generator.init(
+            KeyGenParameterSpec.Builder(
+                KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+        )
+        return generator.generateKey()
+    }
+
+    fun saveSession(session: SessionInfo) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secretKey())
+        val encrypted = cipher.doFinal(session.authHash.toByteArray(Charsets.UTF_8))
+        prefs.edit()
+            .putString(KEY_SESSION_IV, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString(KEY_SESSION_CT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString(KEY_USERNAME, session.username)
+            .putBoolean(KEY_PREMIUM, session.isPremium)
+            .putString(KEY_LOC_HASH, session.locHash)
+            .putLong(KEY_TRAFFIC_USED, session.trafficUsed)
+            .putLong(KEY_TRAFFIC_MAX, session.trafficMax)
+            .putString(KEY_ALC, session.alc.joinToString(","))
+            .apply()
+    }
+
+    fun loadSession(): SessionInfo? {
+        val iv = prefs.getString(KEY_SESSION_IV, null) ?: return null
+        val ct = prefs.getString(KEY_SESSION_CT, null) ?: return null
+        val hash = runCatching {
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(
+                Cipher.DECRYPT_MODE, secretKey(),
+                GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)),
+            )
+            String(cipher.doFinal(Base64.decode(ct, Base64.NO_WRAP)), Charsets.UTF_8)
+        }.getOrNull() ?: return null
+        if (Validation.validateToken(hash, 512) == null) return null
+        return SessionInfo(
+            authHash = hash,
+            username = prefs.getString(KEY_USERNAME, "") ?: "",
+            isPremium = prefs.getBoolean(KEY_PREMIUM, false),
+            locHash = prefs.getString(KEY_LOC_HASH, null),
+            trafficUsed = prefs.getLong(KEY_TRAFFIC_USED, 0),
+            trafficMax = prefs.getLong(KEY_TRAFFIC_MAX, -1),
+            alc = (prefs.getString(KEY_ALC, "") ?: "").split(',').filter { it.isNotBlank() },
+        )
+    }
+
+    fun hasSession(): Boolean = prefs.contains(KEY_SESSION_CT)
+
+    /** Wipes session + logs + fake-IP cache + diagnostics. Keeps only
+     *  non-sensitive UI preferences unless [everything] is set. */
+    fun clearSecretsAndCaches(everything: Boolean = false) {
+        val editor = prefs.edit()
+        listOf(
+            KEY_SESSION_IV, KEY_SESSION_CT, KEY_USERNAME, KEY_PREMIUM,
+            KEY_LOC_HASH, KEY_TRAFFIC_USED, KEY_TRAFFIC_MAX, KEY_ALC,
+        ).forEach { editor.remove(it) }
+        if (everything) editor.clear()
+        editor.apply()
+        runCatching {
+            val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS)
+        }
+        listOf(engineLogFile(), cacheFile(), diagnosticsFile()).forEach { file ->
+            runCatching { if (file.exists()) file.delete() }
+        }
+        runCatching { appContext.cacheDir.listFiles()?.forEach { it.deleteRecursively() } }
+    }
+
+    fun engineLogFile(): File = File(appContext.filesDir, "engine.log")
+    fun cacheFile(): File = File(appContext.filesDir, "cache.db")
+    fun diagnosticsFile(): File = File(appContext.filesDir, "diagnostics.log")
+
+    fun appendDiagnostic(line: String) {
+        runCatching {
+            val file = diagnosticsFile()
+            if (file.length() > 256 * 1024) file.delete()
+            file.appendText(Redact.text(line) + "\n")
         }
     }
-    var session: String?
-        get() = runCatching {
-            val (iv, data) = prefs.getString("h", null)!!.split(":").map { Base64.decode(it, Base64.NO_WRAP) }
-            val c = Cipher.getInstance("AES/GCM/NoPadding")
-            c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-            String(c.doFinal(data))
-        }.getOrNull()
-        set(value) {
-            if (value == null) { prefs.edit().clear().apply(); return }
-            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-            val enc = { b: ByteArray -> Base64.encodeToString(b, Base64.NO_WRAP) }
-            prefs.edit().putString("h", enc(c.iv) + ":" + enc(c.doFinal(value.toByteArray()))).apply()
-        }
+
+    fun readDiagnostics(): String = runCatching {
+        val file = diagnosticsFile()
+        if (file.exists()) Redact.text(file.readText().takeLast(8000)) else ""
+    }.getOrDefault("")
+
+    // --- UI preferences ---
+    var language: String
+        get() = prefs.getString(KEY_LANG, "fa") ?: "fa"
+        set(value) { prefs.edit().putString(KEY_LANG, value).apply() }
+
+    var allowLan: Boolean
+        get() = prefs.getBoolean(KEY_ALLOW_LAN, false)
+        set(value) { prefs.edit().putBoolean(KEY_ALLOW_LAN, value).apply() }
+
+    var favorites: Set<String>
+        get() = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
+        set(value) { prefs.edit().putStringSet(KEY_FAVORITES, value).apply() }
+
+    var recent: List<String>
+        get() = (prefs.getString(KEY_RECENT, "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(value) { prefs.edit().putString(KEY_RECENT, value.take(8).joinToString("\n")).apply() }
+
+    companion object {
+        private const val KEY_ALIAS = "windbro-session"
+        private const val KEY_SESSION_IV = "session_iv"
+        private const val KEY_SESSION_CT = "session_ct"
+        private const val KEY_USERNAME = "username"
+        private const val KEY_PREMIUM = "premium"
+        private const val KEY_LOC_HASH = "loc_hash"
+        private const val KEY_TRAFFIC_USED = "traffic_used"
+        private const val KEY_TRAFFIC_MAX = "traffic_max"
+        private const val KEY_ALC = "alc"
+        private const val KEY_LANG = "lang"
+        private const val KEY_ALLOW_LAN = "allow_lan"
+        private const val KEY_FAVORITES = "favorites"
+        private const val KEY_RECENT = "recent"
+    }
 }

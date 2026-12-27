@@ -1,0 +1,226 @@
+package app.windbro
+
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.graphics.Bitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.junit.After
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.io.FileOutputStream
+
+/** Emulator instrumented tests against the deterministic fake repository
+ *  and fake tunnel. No real account, no network. Screenshots are written
+ *  to the app external files dir for CI to collect as artifacts. */
+@RunWith(AndroidJUnit4::class)
+class WindBroUiTest {
+    @get:Rule
+    val composeRule = createEmptyComposeRule()
+
+    private lateinit var scenario: ActivityScenario<MainActivity>
+
+    @Before
+    fun setUp() {
+        TunnelBus.force(ConnectionState.Disconnected)
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        Store(context).clearSecretsAndCaches(everything = true)
+        val intent = Intent(context, MainActivity::class.java)
+            .putExtra(MainActivity.EXTRA_FAKE, true)
+        scenario = ActivityScenario.launch(intent)
+    }
+
+    @After
+    fun tearDown() {
+        runCatching { scenario.close() }
+        TunnelBus.force(ConnectionState.Disconnected)
+    }
+
+    private fun screenshot(name: String) {
+        runCatching {
+            val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+            val dir = File(context.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
+            val bitmap = composeRule.onRoot().captureToImage().asAndroidBitmap()
+            FileOutputStream(File(dir, "$name.png")).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+    }
+
+    private fun login(username: String = "demo") {
+        composeRule.onNodeWithTag("username_field").performTextInput(username)
+        composeRule.onNodeWithTag("password_field").performTextInput("secret")
+        composeRule.onNodeWithTag("sign_in_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("connect_button")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun loginFormShowsAndSignsIn() {
+        composeRule.onNodeWithText("WindBro").assertIsDisplayed()
+        composeRule.onNodeWithTag("username_field").assertIsDisplayed()
+        composeRule.onNodeWithTag("password_field").assertIsDisplayed()
+        screenshot("01-login-fa")
+        login()
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("selected_server_card").assertIsDisplayed()
+        screenshot("02-main-disconnected")
+    }
+
+    @Test
+    fun captchaFlowWithMock() {
+        composeRule.onNodeWithTag("username_field").performTextInput("captcha")
+        composeRule.onNodeWithTag("password_field").performTextInput("secret")
+        composeRule.onNodeWithTag("sign_in_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("captcha_slider_handle")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        screenshot("03-captcha")
+        composeRule.onNodeWithTag("captcha_slider_handle").performTouchInput {
+            swipeRight(startX = centerX, endX = centerX + 300f, durationMillis = 400)
+        }
+        composeRule.onNodeWithTag("captcha_submit").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("connect_button")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun serverListFlagsSearchAndPing() {
+        login()
+        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.onNodeWithTag("server_list").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("flag NL").assertIsDisplayed()
+        screenshot("04-servers")
+        composeRule.onNodeWithTag("server_search_field").performTextInput("Tokyo")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("server JP Tokyo").assertIsDisplayed()
+        screenshot("05-servers-search")
+        composeRule.onNodeWithTag("server_search_field")
+            .performTextInput("") // no-op keep focus
+        composeRule.onNodeWithTag("ping_all_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasText("ms", substring = true)
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        screenshot("06-servers-ping")
+        composeRule.onNodeWithTag("fastest_button").performClick()
+        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+    }
+
+    @Test
+    fun connectDisconnectWithFakeTunnelAndRapidTaps() {
+        login()
+        // Rapid repeated taps must not crash or freeze the app.
+        repeat(20) {
+            composeRule.onNodeWithTag("connect_button").performClick()
+        }
+        composeRule.waitForIdle()
+        // Settle to a known state.
+        if (TunnelBus.state.value is ConnectionState.Connected ||
+            TunnelBus.state.value is ConnectionState.Connecting ||
+            TunnelBus.state.value is ConnectionState.Probing
+        ) {
+            composeRule.onNodeWithTag("connect_button").performClick()
+        }
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected ||
+                TunnelBus.state.value is ConnectionState.Failed
+        }
+        TunnelBus.force(ConnectionState.Disconnected)
+        composeRule.onNodeWithTag("connect_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        val connected = TunnelBus.state.value as ConnectionState.Connected
+        assertTrue(connected.publicIp == "203.0.113.7")
+        composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
+        screenshot("07-main-connected")
+        composeRule.onNodeWithTag("connect_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+        screenshot("08-main-after-disconnect")
+    }
+
+    @Test
+    fun rotationAndRecreationKeepState() {
+        login()
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        screenshot("09-main-landscape")
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        composeRule.waitForIdle()
+        scenario.recreate()
+        composeRule.waitForIdle()
+        // After process/activity recreation the app must show a sane screen
+        // (main with restored session in fake mode may return to login;
+        // either is acceptable, a crash is not).
+        val hasConnect = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasTestTag("connect_button")
+        ).fetchSemanticsNodes().isNotEmpty()
+        val hasLogin = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasTestTag("username_field")
+        ).fetchSemanticsNodes().isNotEmpty()
+        assertTrue(hasConnect || hasLogin)
+        screenshot("10-after-recreate")
+    }
+
+    @Test
+    fun settingsLanguageAndBackNavigation() {
+        login()
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("allow_lan_switch").assertIsDisplayed()
+        screenshot("11-settings-fa")
+        composeRule.onNodeWithContentDescription("language en").performClick()
+        composeRule.waitForIdle()
+        screenshot("12-settings-en")
+        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        // Sign out returns to login and wipes the session.
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("sign_out_button").performClick()
+        composeRule.waitForIdle()
+        // Confirm dialog: tap the confirm action (last matching text node).
+        val nodes = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasText("Sign out")
+        ).fetchSemanticsNodes()
+        assertTrue(nodes.isNotEmpty())
+        composeRule.onAllNodes(androidx.compose.ui.test.hasText("Sign out"))[nodes.size - 1]
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("username_field")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        screenshot("13-login-after-signout")
+    }
+}

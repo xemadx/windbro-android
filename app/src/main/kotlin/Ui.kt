@@ -1,0 +1,1007 @@
+package app.windbro
+
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+
+@Composable
+fun WindBroApp(
+    state: UiState,
+    connection: ConnectionState,
+    onLogin: (String, String, String) -> Unit,
+    onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onConnectToggle: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onSearch: (String) -> Unit,
+    onSelect: (DataCenter) -> Unit,
+    onToggleFavorite: (DataCenter) -> Unit,
+    onPingAll: () -> Unit,
+    onFastest: () -> Unit,
+    onRetryServers: () -> Unit,
+    onLanguage: (String) -> Unit,
+    onAllowLan: (Boolean) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.background,
+                    )
+                )
+            )
+    ) {
+        AnimatedContent(
+            targetState = state.screen,
+            transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+            label = "screen",
+        ) { screen ->
+            when (screen) {
+                Screen.LOGIN -> LoginScreen(state, onLogin, onCaptchaSubmit, onLanguage)
+                Screen.MAIN -> MainScreen(
+                    state, connection, onConnectToggle, onNavigate, onRetryServers
+                )
+                Screen.SERVERS -> ServersScreen(
+                    state, connection, onNavigate, onSearch, onSelect,
+                    onToggleFavorite, onPingAll, onFastest, onRetryServers,
+                )
+                Screen.SETTINGS -> SettingsScreen(
+                    state, onNavigate, onLanguage, onAllowLan, onSignOut
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BrandHeader(strings: Strings, compact: Boolean = false) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            modifier = Modifier
+                .size(if (compact) 56.dp else 84.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
+                    )
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Filled.Bolt,
+                contentDescription = null,
+                tint = Color(0xFF04211C),
+                modifier = Modifier.size(if (compact) 32.dp else 48.dp),
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        Text(
+            "WindBro",
+            style = if (compact) MaterialTheme.typography.headlineMedium
+            else MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            strings.tagline,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun LanguageToggle(lang: String, onLanguage: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            Icons.Filled.Language, contentDescription = null,
+            modifier = Modifier.size(18.dp).padding(start = 4.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        listOf("fa" to "فارسی", "en" to "EN").forEach { (code, label) ->
+            val selected = lang == code
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
+                    )
+                    .clickable { onLanguage(code) }
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .semantics { contentDescription = "language $code" },
+            ) {
+                Text(
+                    label,
+                    color = if (selected) MaterialTheme.colorScheme.onPrimary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LoginScreen(
+    state: UiState,
+    onLogin: (String, String, String) -> Unit,
+    onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onLanguage: (String) -> Unit,
+) {
+    val strings = state.strings
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var twoFactor by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 24.dp, vertical = 28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            LanguageToggle(state.lang, onLanguage)
+        }
+        Spacer(Modifier.height(24.dp))
+        BrandHeader(strings)
+        Spacer(Modifier.height(32.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        ) {
+            Column(modifier = Modifier.padding(20.dp)) {
+                if (state.captcha != null) {
+                    Text(strings.captchaTitle, style = MaterialTheme.typography.titleLarge)
+                    Spacer(Modifier.height(12.dp))
+                    CaptchaView(state.captcha, strings, state.loggingIn, onCaptchaSubmit)
+                } else {
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text(strings.username) },
+                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("username_field").semantics { contentDescription = "username field" },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = password,
+                        onValueChange = { password = it },
+                        label = { Text(strings.password) },
+                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                        trailingIcon = {
+                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                                Icon(
+                                    if (passwordVisible) Icons.Filled.VisibilityOff
+                                    else Icons.Filled.Visibility,
+                                    contentDescription = null,
+                                )
+                            }
+                        },
+                        visualTransformation = if (passwordVisible) VisualTransformation.None
+                        else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("password_field").semantics { contentDescription = "password field" },
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = twoFactor,
+                        onValueChange = { twoFactor = it.filter { c -> c.isDigit() }.take(10) },
+                        label = { Text(strings.twoFactor) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("two_factor_field").semantics { contentDescription = "two factor field" },
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    Button(
+                        onClick = { onLogin(username, password, twoFactor) },
+                        enabled = !state.loggingIn && username.isNotBlank() && password.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth().height(54.dp)
+                            .testTag("sign_in_button").semantics { contentDescription = "sign in button" },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        if (state.loggingIn) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(22.dp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                strokeWidth = 2.5.dp,
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Text(strings.signingIn)
+                        } else {
+                            Text(strings.signIn, fontSize = 16.sp)
+                        }
+                    }
+                }
+                state.error?.let { error ->
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        error,
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                            .testTag("login_error").semantics { contentDescription = "login error" },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(18.dp))
+        Text(
+            strings.loginHint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
+
+@Composable
+private fun statusText(strings: Strings, connection: ConnectionState): String =
+    when (connection) {
+        is ConnectionState.Connected -> strings.connected
+        is ConnectionState.Connecting -> strings.connecting
+        is ConnectionState.Probing -> strings.probing
+        is ConnectionState.Disconnecting -> strings.disconnecting
+        is ConnectionState.Failed -> strings.failed
+        is ConnectionState.Disconnected -> strings.disconnected
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MainScreen(
+    state: UiState,
+    connection: ConnectionState,
+    onConnectToggle: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onRetryServers: () -> Unit,
+) {
+    val strings = state.strings
+    val selected = state.selected
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text("WindBro", fontWeight = FontWeight.ExtraBold) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+                actions = {
+                    IconButton(
+                        onClick = { onNavigate(Screen.SETTINGS) },
+                        modifier = Modifier.testTag("settings_button").semantics { contentDescription = "settings button" },
+                    ) {
+                        Icon(Icons.Filled.Settings, contentDescription = strings.settings)
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            state.session?.let { session ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Filled.Person, contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        session.username,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Chip(if (session.isPremium) strings.premium else strings.free)
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+            ConnectButton(connection, strings, onConnectToggle)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                statusText(strings, connection),
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.testTag("connection_status").semantics { contentDescription = "connection status" },
+            )
+            val detail = when (connection) {
+                is ConnectionState.Connected -> "${strings.publicIp}: ${connection.publicIp}"
+                is ConnectionState.Failed -> connection.message
+                else -> if (connection is ConnectionState.Disconnected) strings.tapToConnect
+                else strings.tapToDisconnect
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                detail,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.testTag("connection_detail").semantics { contentDescription = "connection detail" },
+            )
+            if (connection is ConnectionState.Connected) {
+                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(connection.sinceMs) {
+                    while (true) {
+                        now = System.currentTimeMillis()
+                        delay(1000)
+                    }
+                }
+                val elapsed = ((now - connection.sinceMs) / 1000).coerceAtLeast(0)
+                Text(
+                    "%02d:%02d:%02d".format(elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(32.dp))
+            Card(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable { onNavigate(Screen.SERVERS) }
+                    .testTag("selected_server_card").semantics { contentDescription = "selected server card" },
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (selected != null) {
+                        FlagImage(selected.countryCode)
+                        Spacer(Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "${selected.countryName} · ${selected.title}",
+                                style = MaterialTheme.typography.titleMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                strings.selectServer,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        state.pings[selected.key]?.let { ping ->
+                            Text(
+                                "$ping ${strings.ms}",
+                                color = pingColor(ping),
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    } else if (state.loadingServers) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Text(strings.loadingServers)
+                    } else {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(strings.noServers, style = MaterialTheme.typography.titleMedium)
+                            state.error?.let {
+                                Text(
+                                    it,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        }
+                        TextButton(onClick = onRetryServers) { Text(strings.retry) }
+                    }
+                }
+            }
+            Spacer(Modifier.height(28.dp))
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
+            .padding(horizontal = 10.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+        )
+    }
+}
+
+@Composable
+private fun ConnectButton(
+    connection: ConnectionState,
+    strings: Strings,
+    onToggle: () -> Unit,
+) {
+    val connected = connection is ConnectionState.Connected
+    val busy = connection is ConnectionState.Connecting ||
+        connection is ConnectionState.Probing ||
+        connection is ConnectionState.Disconnecting
+    val ringColor by animateColorAsState(
+        targetValue = when {
+            connected -> Color(0xFF2DD4BF)
+            busy -> Color(0xFF38BDF8)
+            connection is ConnectionState.Failed -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.outline
+        },
+        animationSpec = tween(350),
+        label = "ring",
+    )
+    val pulse = rememberInfiniteTransition(label = "pulse")
+    val pulseScale by pulse.animateFloat(
+        initialValue = 1f,
+        targetValue = if (busy) 1.07f else 1.02f,
+        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
+        label = "pulseScale",
+    )
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier = Modifier
+                .size(196.dp)
+                .scale(pulseScale)
+                .clip(CircleShape)
+                .background(ringColor.copy(alpha = 0.14f)),
+        )
+        Box(
+            modifier = Modifier
+                .size(168.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.linearGradient(
+                        if (connected || busy) listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
+                        else listOf(
+                            MaterialTheme.colorScheme.surfaceVariant,
+                            MaterialTheme.colorScheme.surface,
+                        )
+                    )
+                )
+                .border(2.dp, ringColor, CircleShape)
+                .clickable { onToggle() }
+                .testTag("connect_button").semantics { contentDescription = "connect button" },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(56.dp),
+                    color = Color(0xFF04211C),
+                    strokeWidth = 4.dp,
+                )
+            } else {
+                Icon(
+                    Icons.Filled.PowerSettingsNew,
+                    contentDescription = statusText(strings, connection),
+                    modifier = Modifier.size(64.dp),
+                    tint = if (connected) Color(0xFF04211C)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun pingColor(ping: Long): Color = when {
+    ping < 90 -> Color(0xFF2DD4BF)
+    ping < 200 -> Color(0xFFFACC15)
+    else -> Color(0xFFF87171)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ServersScreen(
+    state: UiState,
+    connection: ConnectionState,
+    onNavigate: (Screen) -> Unit,
+    onSearch: (String) -> Unit,
+    onSelect: (DataCenter) -> Unit,
+    onToggleFavorite: (DataCenter) -> Unit,
+    onPingAll: () -> Unit,
+    onFastest: () -> Unit,
+    onRetryServers: () -> Unit,
+) {
+    val strings = state.strings
+    val query = state.search.trim().lowercase()
+    val filtered = state.centers.filter { center ->
+        query.isEmpty() ||
+            center.countryName.lowercase().contains(query) ||
+            center.city.lowercase().contains(query) ||
+            center.nick.lowercase().contains(query) ||
+            center.countryCode.lowercase() == query
+    }
+    val sorted = if (state.pings.isEmpty()) filtered else Ping.sortByPing(filtered, state.pings)
+    val favorites = sorted.filter { it.key in state.favorites }
+    val recent = state.recent.mapNotNull { key -> sorted.firstOrNull { it.key == key } }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text(strings.selectServer, fontWeight = FontWeight.ExtraBold) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = { onNavigate(Screen.MAIN) },
+                        modifier = Modifier.testTag("back_button").semantics { contentDescription = "back button" },
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)
+        ) {
+            OutlinedTextField(
+                value = state.search,
+                onValueChange = onSearch,
+                placeholder = { Text(strings.searchServers) },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("server_search_field").semantics { contentDescription = "server search field" },
+                shape = RoundedCornerShape(16.dp),
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(
+                    onClick = onPingAll,
+                    enabled = !state.pinging && state.centers.isNotEmpty(),
+                    modifier = Modifier.weight(1f).height(48.dp)
+                        .testTag("ping_all_button").semantics { contentDescription = "ping all button" },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    if (state.pinging) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.pinging)
+                    } else {
+                        Icon(Icons.Filled.Speed, contentDescription = null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(strings.pingAll)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onFastest,
+                    enabled = state.pings.values.any { it != null },
+                    modifier = Modifier.weight(1f).height(48.dp)
+                        .testTag("fastest_button").semantics { contentDescription = "fastest button" },
+                    shape = RoundedCornerShape(14.dp),
+                ) {
+                    Icon(Icons.Filled.Bolt, contentDescription = null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(strings.fastest)
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            when {
+                state.loadingServers -> Box(
+                    Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        CircularProgressIndicator()
+                        Spacer(Modifier.height(12.dp))
+                        Text(strings.loadingServers)
+                    }
+                }
+                sorted.isEmpty() -> Box(
+                    Modifier.fillMaxSize(), contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(strings.noServers, style = MaterialTheme.typography.titleMedium)
+                        state.error?.let {
+                            Spacer(Modifier.height(8.dp))
+                            Text(it, color = MaterialTheme.colorScheme.error)
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(onClick = onRetryServers) { Text(strings.retry) }
+                    }
+                }
+                else -> LazyColumn(
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.testTag("server_list").semantics { contentDescription = "server list" },
+                ) {
+                    if (favorites.isNotEmpty() && query.isEmpty()) {
+                        item { SectionTitle(strings.favorites) }
+                        items(favorites, key = { "fav-" + it.key }) { center ->
+                            ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                        }
+                    }
+                    if (recent.isNotEmpty() && query.isEmpty()) {
+                        item { SectionTitle(strings.recent) }
+                        items(recent, key = { "recent-" + it.key }) { center ->
+                            ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                        }
+                    }
+                    item { SectionTitle(strings.allServers) }
+                    items(sorted, key = { it.key }) { center ->
+                        ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
+private fun ServerCard(
+    state: UiState,
+    center: DataCenter,
+    onSelect: (DataCenter) -> Unit,
+    onToggleFavorite: (DataCenter) -> Unit,
+    onNavigate: (Screen) -> Unit,
+) {
+    val strings = state.strings
+    val selected = state.selectedKey == center.key
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .clickable {
+                onSelect(center)
+                onNavigate(Screen.MAIN)
+            }
+            .semantics { contentDescription = "server ${center.countryCode} ${center.city}" },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            else MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FlagImage(center.countryCode)
+            Spacer(Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    center.countryName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    center.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (center.proOnly) {
+                Chip(strings.pro)
+                Spacer(Modifier.width(8.dp))
+            }
+            val ping = state.pings[center.key]
+            if (state.pings.isNotEmpty()) {
+                Text(
+                    if (ping != null) "$ping ${strings.ms}" else "—",
+                    color = if (ping != null) pingColor(ping)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                )
+                Spacer(Modifier.width(4.dp))
+            }
+            IconButton(
+                onClick = { onToggleFavorite(center) },
+                modifier = Modifier.size(48.dp)
+                    .semantics { contentDescription = "favorite ${center.city}" },
+            ) {
+                Icon(
+                    if (center.key in state.favorites) Icons.Filled.Star
+                    else Icons.Filled.StarBorder,
+                    contentDescription = null,
+                    tint = if (center.key in state.favorites) Color(0xFFFACC15)
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (selected) {
+                Icon(
+                    Icons.Filled.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SettingsScreen(
+    state: UiState,
+    onNavigate: (Screen) -> Unit,
+    onLanguage: (String) -> Unit,
+    onAllowLan: (Boolean) -> Unit,
+    onSignOut: () -> Unit,
+) {
+    val strings = state.strings
+    val context = LocalContext.current
+    var confirmSignOut by remember { mutableStateOf(false) }
+
+    if (confirmSignOut) {
+        AlertDialog(
+            onDismissRequest = { confirmSignOut = false },
+            title = { Text(strings.signOut) },
+            text = { Text(strings.signOutConfirm) },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSignOut = false
+                    onSignOut()
+                }) { Text(strings.signOut) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSignOut = false }) { Text(strings.cancel) }
+            },
+        )
+    }
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        topBar = {
+            TopAppBar(
+                title = { Text(strings.settings, fontWeight = FontWeight.ExtraBold) },
+                navigationIcon = {
+                    IconButton(
+                        onClick = { onNavigate(Screen.MAIN) },
+                        modifier = Modifier.testTag("back_button").semantics { contentDescription = "back button" },
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.back)
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(strings.language, style = MaterialTheme.typography.titleMedium)
+                    LanguageToggle(state.lang, onLanguage)
+                }
+            }
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.allowLan, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            strings.allowLanHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = state.allowLan,
+                        onCheckedChange = onAllowLan,
+                        modifier = Modifier.testTag("allow_lan_switch").semantics { contentDescription = "allow lan switch" },
+                    )
+                }
+            }
+            SettingsCard {
+                Text(strings.killSwitch, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    strings.killSwitchHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = {
+                        runCatching {
+                            context.startActivity(
+                                Intent(Settings.ACTION_VPN_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(strings.openVpnSettings) }
+            }
+            state.session?.let { session ->
+                SettingsCard {
+                    Text(session.username, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    val traffic = if (session.trafficMax < 0) strings.unlimited
+                    else "${session.trafficUsed / 1_000_000} / ${session.trafficMax / 1_000_000} MB"
+                    Text(
+                        "${strings.traffic}: $traffic",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            if (state.diagnostics.isNotBlank()) {
+                SettingsCard {
+                    Text(strings.diagnostics, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        state.diagnostics,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("diagnostics_text").semantics { contentDescription = "diagnostics text" },
+                    )
+                }
+            }
+            Button(
+                onClick = { confirmSignOut = true },
+                modifier = Modifier.fillMaxWidth().height(52.dp)
+                    .testTag("sign_out_button").semantics { contentDescription = "sign out button" },
+                shape = RoundedCornerShape(16.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = Color.White,
+                ),
+            ) { Text(strings.signOut) }
+            Text(
+                "${strings.version} 2.0.0-beta.1 · sing-box 1.14.11",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) { content() }
+    }
+}

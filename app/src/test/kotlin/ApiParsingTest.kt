@@ -1,0 +1,75 @@
+package app.windbro
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.util.Base64
+
+class ApiParsingTest {
+    @Test fun serverListDropsHostileHosts() {
+        val data = JSONArray("""[{
+            "name": "Netherlands", "country_code": "NL", "premium_only": 0,
+            "groups": [{
+                "id": 1, "city": "Amsterdam", "nick": "Canal", "pro": 0,
+                "hosts": [
+                    {"hostname": "ams-001.windscribe.com", "weight": 10},
+                    {"hostname": "evil.example.com", "weight": 99},
+                    {"hostname": "ams-002.windscribe.com", "weight": 5}
+                ]
+            }]
+        }]""")
+        val list = ApiParsing.parseServerList(data)
+        assertEquals(1, list.size)
+        assertEquals(2, list[0].hosts.size)
+        assertEquals("ams-001.windscribe.com", list[0].hosts[0].hostname)
+    }
+
+    @Test fun serverListCapsAndSorts() {
+        val hosts = (1..10).joinToString(",") {
+            """{"hostname": "ams-%03d.windscribe.com", "weight": $it}""".format(it)
+        }
+        val data = JSONArray("""[{
+            "name": "Netherlands", "country_code": "NL",
+            "groups": [{"id": 1, "city": "Amsterdam", "nick": "Canal", "pro": 1,
+                        "hosts": [$hosts]}]
+        }]""")
+        val list = ApiParsing.parseServerList(data)
+        assertEquals(4, list[0].hosts.size)
+        assertTrue(list[0].proOnly)
+        assertEquals("ams-010.windscribe.com", list[0].hosts[0].hostname)
+    }
+
+    @Test fun credentialsMustBeBase64() {
+        val good = JSONObject()
+            .put("username", Base64.getEncoder().encodeToString("user".toByteArray()))
+            .put("password", Base64.getEncoder().encodeToString("pass".toByteArray()))
+        val creds = ApiParsing.parseCredentials(good)
+        assertEquals("user", creds.username)
+        val bad = JSONObject().put("username", "!!!").put("password", "!!!")
+        assertThrows(ApiException::class.java) { ApiParsing.parseCredentials(bad) }
+    }
+
+    @Test fun sessionParsing() {
+        val data = JSONObject("""{
+            "session_auth_hash": "abc123", "username": "emad", "is_premium": 1,
+            "loc_hash": "loc42", "traffic_used": 10, "traffic_max": -1,
+            "alc": ["a", "b"]
+        }""")
+        val session = ApiParsing.parseSession(data, "")
+        assertEquals("abc123", session.authHash)
+        assertTrue(session.isPremium)
+        assertEquals(listOf("a", "b"), session.alc)
+        val hostile = JSONObject("""{"session_auth_hash": "a b; DROP"}""")
+        assertThrows(ApiException::class.java) { ApiParsing.parseSession(hostile, "") }
+    }
+
+    @Test fun signingIsStable() {
+        assertEquals(32, WindscribeApi.clientAuthHash(0).length)
+        assertEquals(64, WindscribeApi.secureTokenSignature("token").length)
+        assertTrue(WindscribeApi.signedPath("Session", 42, false).contains("client_auth_hash="))
+        assertTrue(!WindscribeApi.signedPath("Session", 42, true).contains("client_auth_hash="))
+    }
+}

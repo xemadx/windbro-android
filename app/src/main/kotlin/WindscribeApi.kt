@@ -1,144 +1,214 @@
-// GPL-3.0-or-later. Ported from windscribe_api.py (logic from acylicide/access).
 package app.windbro
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.IOException
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
-import java.net.Proxy
 import java.net.URL
-import java.net.URLEncoder
 import java.security.MessageDigest
-import java.util.Base64
 
-private const val CLIENT_AUTH_SALT = "952b4412f002315aa50751032fcaab03"
-private const val SECURE_TOKEN_SALT = "if_you_copy_this_you_might_die_a_painful_death"
-private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-
-class ApiError(message: String, val code: String? = null) : Exception(message)
-
-data class Captcha(val top: Int, val background: String, val slider: String)
-data class AuthToken(val token: String?, val captcha: Captcha?)
-data class Session(val authHash: String, val premium: Boolean, val locHash: String, val alc: List<String>)
-data class ProxyCreds(val username: String, val password: String)
-data class DataCenter(val name: String, val proOnly: Boolean, val hosts: List<String>, val country: String)
-
-private fun hex(algorithm: String, s: String) =
-    MessageDigest.getInstance(algorithm).digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
-
-/** All calls block: on Android, run them on Dispatchers.IO. */
+/** Windscribe private-API client, mirroring the browser extension with the
+ *  user's own account. Only the two hardcoded domains are ever contacted,
+ *  redirects are refused, TLS is platform-verified, every response is
+ *  size-capped and parsed strictly. It can break if Windscribe changes the
+ *  API, and their terms may restrict it.
+ *
+ *  Traffic note: while the VPN is up this app is excluded from the tunnel
+ *  (see TunnelService) so API calls and the proxy connection itself cannot
+ *  loop. That means API traffic is direct by necessity; it is HTTPS to the
+ *  allowlisted domains only. */
 class WindscribeApi {
-    private var domain = "windscribe.com"
+    companion object {
+        private const val CLIENT_AUTH_SALT = "952b4412f002315aa50751032fcaab03"
+        private const val SECURE_TOKEN_SALT = "if_you_copy_this_you_might_die_a_painful_death"
+        private const val USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
-    fun requestAuthToken(username: String, password: String): AuthToken {
-        val d = call("POST", { signed("AuthToken/login", it, false) },
-            JSONObject().put("username", username).put("password", password)) as JSONObject
-        val c = d.optJSONObject("captcha")
-        return AuthToken(
-            if (d.isNull("token")) null else d.get("token").toString(),
-            c?.let { Captcha(it.optInt("top"), it.getString("background"), it.getString("slider")) })
+        internal fun clientAuthHash(time: Long): String =
+            MessageDigest.getInstance("MD5")
+                .digest("$CLIENT_AUTH_SALT$time".toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        internal fun secureTokenSignature(token: String): String =
+            MessageDigest.getInstance("SHA-256")
+                .digest((token + SECURE_TOKEN_SALT).toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        internal fun signedPath(path: String, time: Long, authenticated: Boolean): String =
+            if (authenticated) "$path?platform=chrome&time=$time"
+            else "$path?platform=chrome&time=$time&client_auth_hash=${clientAuthHash(time)}"
+
+        private fun nowSeconds(): Long = System.currentTimeMillis() / 1000
     }
 
-    /** The captcha values must come from the user dragging the piece in your UI. */
-    fun createSession(
-        username: String, password: String, token: String?,
-        solution: Int? = null, trailX: List<Int>? = null, trailY: List<Int>? = null,
-        twoFactor: String? = null,
-    ): Session {
-        val body = JSONObject().put("username", username).put("password", password).put("session_type_id", 2)
-        token?.let { body.put("secure_token", it).put("secure_token_sig", hex("SHA-256", it + SECURE_TOKEN_SALT)) }
-        solution?.let { body.put("captcha_solution", it) }
-        if (trailX != null && trailY != null)
-            body.put("captcha_trail", JSONObject().put("x", JSONArray(trailX)).put("y", JSONArray(trailY)))
-        twoFactor?.let { body.put("2fa_code", it) }
-        return session(call("POST", { signed("Session", it, false) }, body) as JSONObject, "")
-    }
+    private enum class Endpoint { API, ASSETS }
 
-    fun getSession(authHash: String) =
-        session(call("GET", { signed("Session", it, true) }, bearer = authHash) as JSONObject, authHash)
-
-    fun deleteSessionQuietly(authHash: String) {
-        runCatching { call("DELETE", { signed("Session", it, true) }, JSONObject().put("session_type_id", 2), authHash) }
-    }
-
-    fun getCredentials(authHash: String): ProxyCreds {
-        val d = call("GET", { signed("ServerCredentials", it, true) }, bearer = authHash) as JSONObject
-        fun dec(key: String) = String(Base64.getDecoder().decode(d.getString(key)))
-        return ProxyCreds(dec("username"), dec("password"))
-    }
-
-    fun getServers(s: Session): List<DataCenter> {
-        var path = "serverlist/chrome/${if (s.premium) 1 else 0}/${s.locHash}"
-        if (s.alc.isNotEmpty()) path += "?alc=" + s.alc.joinToString(",")
-        val locations = call("GET", { path }, assets = true) as JSONArray
-        return locations.objects().flatMap { loc ->
-            (loc.optJSONArray("groups") ?: JSONArray()).objects().mapNotNull { g ->
-                val hosts = (g.optJSONArray("hosts") ?: JSONArray()).objects()
-                    .sortedByDescending { it.optInt("weight", 1) }
-                    .map { it.optString("hostname").trim() }.filter { it.isNotEmpty() }.take(4)
-                if (hosts.isEmpty()) null else DataCenter(
-                    "${loc.optString("name")}: ${g.optString("city")} ${g.optString("nick")}",
-                    g.optInt("pro") != 0, hosts, loc.optString("country_code"))
-            }
+    private fun url(endpoint: Endpoint, domain: String, path: String): String {
+        val host = when (endpoint) {
+            Endpoint.API -> "api.$domain"
+            Endpoint.ASSETS -> "assets.$domain"
         }
+        return "https://$host/$path"
     }
 
-    private fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
-
-    private fun session(d: JSONObject, fallbackHash: String): Session {
-        val alc = d.optJSONArray("alc")
-        return Session(
-            d.optString("session_auth_hash").ifEmpty { fallbackHash },
-            d.optInt("is_premium") != 0,
-            d.optString("loc_hash"),
-            if (alc == null) emptyList() else (0 until alc.length()).map { alc.getString(it) })
-    }
-
-    private fun signed(path: String, time: Long, authenticated: Boolean): String {
-        var s = "$path?platform=chrome&time=$time"
-        if (!authenticated) s += "&client_auth_hash=" + hex("MD5", CLIENT_AUTH_SALT + time)
-        return s
-    }
-
-    private fun call(
-        method: String, path: (Long) -> String, body: JSONObject? = null,
-        bearer: String? = null, assets: Boolean = false,
+    private fun sendOnce(
+        domain: String, endpoint: Endpoint, method: String, path: String,
+        body: JSONObject?, bearer: String?,
     ): Any {
-        var last: Exception? = null
-        for (candidate in listOf(domain, "windscribe.com", "totallyacdn.com").distinct()) {
+        val conn = URL(url(endpoint, domain, path)).openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 10_000
+            conn.readTimeout = 15_000
+            conn.requestMethod = method
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "application/json")
+            if (bearer != null) conn.setRequestProperty("Authorization", "Bearer $bearer")
+            if (body != null) {
+                conn.doOutput = true
+                // The extension sends JSON with a text/plain content type.
+                conn.setRequestProperty("Content-Type", "text/plain;charset=UTF-8")
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+            val status = conn.responseCode
+            if (status in 300..399) {
+                throw ApiException.Network("redirect refused (HTTP $status from $domain)")
+            }
+            val stream = if (status >= 400) conn.errorStream else conn.inputStream
+            val bytes = ByteArrayOutputStream()
+            val buffer = ByteArray(16 * 1024)
+            stream?.use { input ->
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    if (bytes.size() + read > MAX_RESPONSE_BYTES) {
+                        throw ApiException.InvalidResponse("response is too large")
+                    }
+                    bytes.write(buffer, 0, read)
+                }
+            }
+            val text = String(bytes.toByteArray(), Charsets.UTF_8)
+            val parsed: Any = runCatching {
+                if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
+            }.getOrElse {
+                if (status >= 500) throw ApiException.Network("HTTP $status from $domain")
+                throw ApiException.InvalidResponse("non-JSON response (HTTP $status)")
+            }
+            if (parsed is JSONObject) {
+                if (parsed.has("errorCode") && !parsed.isNull("errorCode")) {
+                    val message = parsed.optString("errorMessage", "unknown API error")
+                    throw ApiException.Api(
+                        parsed.opt("errorCode")?.toString()?.trim('"'),
+                        Validation.cleanDisplay(message, 300),
+                    )
+                }
+                if (parsed.has("data") && !parsed.isNull("data")) return parsed.get("data")
+            }
+            if (status >= 400) throw ApiException.Api(status.toString(), "HTTP $status")
+            return parsed
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: Exception) {
+            throw ApiException.Network("request to $domain failed: ${e.javaClass.simpleName}")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private suspend fun call(
+        endpoint: Endpoint, method: String, path: String,
+        body: JSONObject?, bearer: String?,
+    ): Any = withContext(Dispatchers.IO) {
+        var lastError: ApiException? = null
+        for (domain in Validation.API_DOMAINS) {
             try {
-                val host = (if (assets) "assets." else "api.") + candidate
-                val url = URL("https://$host/${path(System.currentTimeMillis() / 1000)}")
-                val c = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
-                c.requestMethod = method
-                c.connectTimeout = 15_000
-                c.readTimeout = 15_000
-                c.setRequestProperty("User-Agent", USER_AGENT)
-                bearer?.let { c.setRequestProperty("Authorization", "Bearer $it") }
-                if (body != null) {
-                    c.doOutput = true
-                    c.setRequestProperty("Content-Type", "text/plain;charset=UTF-8")
-                    c.outputStream.use { it.write(body.toString().toByteArray()) }
-                }
-                val status = c.responseCode
-                val text = (if (status < 400) c.inputStream else c.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
-                val json: Any = when {
-                    text.trimStart().startsWith("{") -> JSONObject(text)
-                    text.trimStart().startsWith("[") -> JSONArray(text)
-                    else -> throw IOException("HTTP $status from $host")
-                }
-                if (json is JSONObject && json.has("errorCode"))
-                    throw ApiError(json.optString("errorMessage"), json.get("errorCode").toString())
-                if (status >= 400) throw ApiError("HTTP $status from $host")
-                domain = candidate
-                return if (json is JSONObject && json.has("data")) json.get("data") else json
-            } catch (e: ApiError) {
+                return@withContext sendOnce(domain, endpoint, method, path, body, bearer)
+            } catch (e: ApiException.Api) {
+                throw e // The API answered: do not retry credentials elsewhere.
+            } catch (e: ApiException.InvalidResponse) {
                 throw e
-            } catch (e: Exception) {
-                last = e
+            } catch (e: ApiException) {
+                lastError = e
             }
         }
-        throw ApiError("Can't reach the Windscribe API: $last")
+        throw lastError ?: ApiException.Network("no API domain was reachable")
+    }
+
+    private fun asObject(value: Any, what: String): JSONObject =
+        value as? JSONObject ?: throw ApiException.InvalidResponse("$what is not an object")
+
+    suspend fun requestAuthToken(username: String, password: String): AuthToken {
+        val path = signedPath("AuthToken/login", nowSeconds(), authenticated = false)
+        val body = JSONObject().put("username", username).put("password", password)
+        return ApiParsing.parseAuthToken(asObject(call(Endpoint.API, "POST", path, body, null), "auth token"))
+    }
+
+    suspend fun createSession(
+        username: String,
+        password: String,
+        secureToken: String?,
+        captchaSolution: Int?,
+        trailX: List<Int>?,
+        trailY: List<Int>?,
+        twoFactor: String?,
+    ): SessionInfo {
+        if (captchaSolution != null &&
+            !Validation.Captcha.validateSolution(captchaSolution, trailX ?: emptyList(), trailY ?: emptyList())
+        ) {
+            throw ApiException.InvalidResponse("captcha solution out of bounds")
+        }
+        val body = JSONObject()
+            .put("username", username)
+            .put("password", password)
+            .put("session_type_id", 2)
+        if (secureToken != null) {
+            body.put("secure_token", secureToken)
+            body.put("secure_token_sig", secureTokenSignature(secureToken))
+        }
+        if (captchaSolution != null) body.put("captcha_solution", captchaSolution)
+        if (trailX != null && trailY != null) {
+            body.put("captcha_trail", JSONObject()
+                .put("x", JSONArray(trailX)).put("y", JSONArray(trailY)))
+        }
+        if (!twoFactor.isNullOrBlank()) body.put("2fa_code", twoFactor.trim())
+        val path = signedPath("Session", nowSeconds(), authenticated = false)
+        return ApiParsing.parseSession(
+            asObject(call(Endpoint.API, "POST", path, body, null), "session"), ""
+        )
+    }
+
+    suspend fun getSession(authHash: String): SessionInfo {
+        val path = signedPath("Session", nowSeconds(), authenticated = true)
+        return ApiParsing.parseSession(
+            asObject(call(Endpoint.API, "GET", path, null, authHash), "session"), authHash
+        )
+    }
+
+    suspend fun deleteSession(authHash: String) {
+        val path = signedPath("Session", nowSeconds(), authenticated = true)
+        val body = JSONObject().put("session_type_id", 2)
+        call(Endpoint.API, "DELETE", path, body, authHash)
+    }
+
+    suspend fun getCredentials(authHash: String): ProxyCreds {
+        val path = signedPath("ServerCredentials", nowSeconds(), authenticated = true)
+        return ApiParsing.parseCredentials(
+            asObject(call(Endpoint.API, "GET", path, null, authHash), "credentials")
+        )
+    }
+
+    suspend fun getServerList(session: SessionInfo): List<DataCenter> {
+        val locHash = session.locHash
+            ?: throw ApiException.InvalidResponse("session has no loc_hash; sign in again")
+        var path = "serverlist/chrome/${if (session.isPremium) 1 else 0}/$locHash"
+        if (session.alc.isNotEmpty()) path += "?alc=" + session.alc.joinToString(",")
+        val data = call(Endpoint.ASSETS, "GET", path, null, null)
+        val array = data as? JSONArray
+            ?: throw ApiException.InvalidResponse("server list is not an array")
+        return ApiParsing.parseServerList(array)
     }
 }
