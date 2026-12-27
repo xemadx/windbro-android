@@ -15,8 +15,7 @@ android {
         versionCode = 20002
         versionName = "2.0.0-beta.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // arm64 for real phones, x86_64 for the CI emulator.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
+        // ABI splits below: arm64 for real phones, x86_64 for the CI emulator.
         vectorDrawables { useSupportLibrary = true }
     }
 
