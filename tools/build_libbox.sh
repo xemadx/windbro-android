@@ -13,7 +13,9 @@ OUT="${2:-$PWD/app/libs/libbox.aar}"
 
 export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$NDK_VERSION"
 if [ ! -d "$ANDROID_NDK_HOME" ]; then
-  yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null
+  # pipefail + `yes` dies on SIGPIPE once sdkmanager stops reading.
+  ( set +o pipefail; yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" > /dev/null ) || true
+  test -d "$ANDROID_NDK_HOME"
 fi
 
 rm -rf "$WORK"
