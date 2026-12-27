@@ -1,0 +1,193 @@
+12-27 23:14:56.732  6212  6231 I TestRunner: started: connectDisconnectWithFakeTunnelAndRapidTaps(app.windbro.WindBroUiTest)
+12-27 23:14:56.812   525   545 W system_server: Long monitor contention with owner binder:525_15 (2098) at android.content.res.Configuration com.android.server.wm.ActivityTaskManagerService.getGlobalConfigurationForPid(int)(ActivityTaskManagerService.java:1133) waiters=4 in void com.android.server.wm.WindowManagerService$H.handleMessage(android.os.Message) for 216ms
+12-27 23:14:56.819   525   546 W system_server: Long monitor contention with owner binder:525_15 (2098) at android.content.res.Configuration com.android.server.wm.ActivityTaskManagerService.getGlobalConfigurationForPid(int)(ActivityTaskManagerService.java:1133) waiters=2 in void com.android.server.wm.WindowAnimator.lambda$new$1(long) for 248ms
+12-27 23:14:56.828  6212  6231 D IdlingRegistry: Registering idling resources: [androidx.compose.ui.test.EspressoLink@37e2338]
+12-27 23:14:56.849  6212  6231 W Settings: Setting always_finish_activities has moved from android.provider.Settings.System to android.provider.Settings.Global, returning read-only value.
+12-27 23:14:57.004  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: PRE_ON_CREATE
+12-27 23:14:57.004  6212  6212 V ActivityScenario: Activity lifecycle changed event received but ignored because the reported transition was not ON_CREATE while the last known transition was PRE_ON_CREATE
+12-27 23:14:57.013   840   898 D SplashScreenView: Build android.window.SplashScreenView{79fba28 V.E...... ......ID 0,0-0,0}
+12-27 23:14:57.013   840   898 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-27 23:14:57.013   840   898 D SplashScreenView: Branding: view: android.view.View{caaa341 G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-27 23:14:57.035  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: CREATED
+12-27 23:14:57.052  6212  6212 V ActivityScenario: Update currentActivityStage to CREATED, currentActivity=app.windbro.MainActivity@f94027c
+12-27 23:14:57.053  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: STARTED
+12-27 23:14:57.054  6212  6212 V ActivityScenario: Update currentActivityStage to STARTED, currentActivity=app.windbro.MainActivity@f94027c
+12-27 23:14:57.065  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: RESUMED
+12-27 23:14:57.065  6212  6212 V ActivityScenario: Update currentActivityStage to RESUMED, currentActivity=app.windbro.MainActivity@f94027c
+12-27 23:14:57.095  6212  6212 D AutofillManager: Fill dialog is enabled:false, hints=[password, passwordAuto, creditCardNumber, creditCardSecurityCode, creditCardExpirationDate]
+12-27 23:14:57.133  1108  1125 I s.nexuslauncher: Background young concurrent copying GC freed 71002(2497KB) AllocSpace objects, 18(1236KB) LOS objects, 26% free, 9745KB/13MB, paused 44us,15us total 514.864ms
+12-27 23:14:57.393   840   897 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@34dd9dc
+12-27 23:14:57.397   525  2159 W InputManager-JNI: Input channel object '53cfb43 Splash Screen app.windbro.test (client)' was disposed without first being removed with the input manager!
+12-27 23:14:57.458  1766  1766 I A       : Constructor was called
+12-27 23:14:57.461  1766  1766 I A       : No savedInstanceState.
+12-27 23:14:57.461  1766  1766 I A       : makeRequest: subscribing to new source
+12-27 23:14:57.468  1766  1766 I A       : OnCreate Was Called
+12-27 23:14:57.468  1766  1766 I A       : getMinusOnePromotion
+12-27 23:14:57.516  1766  2256 W A       : Couldn't calculate ClientInstanceId, no account name
+12-27 23:14:57.741  1766  2291 I A       : #enqueuePeriodicJob: running = false
+12-27 23:14:57.762  1766  1766 I Choreographer: Skipped 83 frames!  The application may be doing too much work on its main thread.
+12-27 23:14:57.766  1766  1766 I A       : onApplyWindowInsets: systemWindowInsets=Insets{left=0, top=128, right=0, bottom=63}
+12-27 23:14:57.766  1766  1766 I A       : onApplyWindowInsets: Adjusting for display cutouts. Safe insets: left=0, top=128, right=0, bottom=0
+12-27 23:14:57.766  1766  1766 I A       : onApplyWindowInsets: systemWindowInsets=Insets{left=0, top=128, right=0, bottom=63}
+12-27 23:14:57.770  1766  2291 I A       : loading data on surface MinusOne.
+12-27 23:14:57.770  1766  1766 I A       : Created gRPC endpoint to "search" for service class com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService
+12-27 23:14:57.773  1766  2291 I A       : #scheduledRefresh: enable_prod_refresh is true but we have no valid refresh schedule
+12-27 23:14:57.837  1766  2255 W SQLiteLog: (28) double-quoted string literal: "MAIN_FEED"
+12-27 23:14:57.837  1766  2255 W SQLiteLog: (28) double-quoted string literal: "Session::Current"
+12-27 23:14:57.837  1766  2255 W SQLiteLog: (28) double-quoted string literal: "MAIN_FEED"
+12-27 23:14:57.837  1766  2255 W SQLiteLog: (28) double-quoted string literal: "Session::Current"
+12-27 23:14:57.894  1766  2724 I OpenGLRenderer: Davey! duration=1436ms; Flags=0, FrameTimelineVsyncId=8110, IntendedVsync=328548860221, Vsync=329932193499, InputEventId=0, HandleInputStart=329943526943, AnimationStart=329943527709, PerformTraversalsStart=329943528022, DrawStart=329948701084, FrameDeadline=328615526885, FrameInterval=329942415466, FrameStartTime=16666666, SyncQueued=329949140361, SyncStart=329949549500, IssueDrawCommandsStart=329949612326, SwapBuffers=329956117662, FrameCompleted=329985649291, DequeueBufferDuration=5705, QueueBufferDuration=22882156, GpuCompleted=329983778234, SwapBuffersCompleted=329985649291, DisplayPresentTime=0, CommandSubmissionCompleted=329956117662,
+12-27 23:14:57.898  6212  6212 I Choreographer: Skipped 38 frames!  The application may be doing too much work on its main thread.
+12-27 23:14:57.902  5309  5612 I FontLog : Received query Google Sans, URI content://com.google.android.gms.fonts [CONTEXT service_id=132 ]
+12-27 23:14:57.909  6212  6238 I OpenGLRenderer: Davey! duration=850ms; Flags=1, FrameTimelineVsyncId=8260, IntendedVsync=329215526861, Vsync=329248860193, InputEventId=0, HandleInputStart=329252772418, AnimationStart=329252776052, PerformTraversalsStart=329252782080, DrawStart=329902918073, FrameDeadline=329232193527, FrameInterval=329252742270, FrameStartTime=16666666, SyncQueued=329924732602, SyncStart=329932772793, IssueDrawCommandsStart=329932854192, SwapBuffers=329981209788, FrameCompleted=330073734947, DequeueBufferDuration=3809, QueueBufferDuration=2682885, GpuCompleted=330073677381, SwapBuffersCompleted=330073734947, DisplayPresentTime=288234774265332736, CommandSubmissionCompleted=329981209788,
+12-27 23:14:57.910   525   542 W ziparchive: Unable to open '/data/app/~~rvPb9RpYBlg9GttkLzYwFw==/app.windbro-k6aJNCC0tn88hQ9KgGlaVA==/base.dm': No such file or directory
+12-27 23:14:57.913  5309  5612 I FontLog : Query [Google Sans] resolved to {Google Sans, wdth 100.0, wght 400, ital 0.0, bestEffort false} [CONTEXT service_id=132 ]
+12-27 23:14:57.914  5309  5612 I FontLog : Font PFD returned from cache for {Google Sans, wdth 100.0, wght 400, ital 0.0, bestEffort false} [CONTEXT service_id=132 ]
+12-27 23:14:57.915  5309  5612 I FontLog : Fetch {Google Sans, wdth 100.0, wght 400, ital 0.0, bestEffort false} end status Status{statusCode=SUCCESS, resolution=null} [CONTEXT service_id=132 ]
+12-27 23:14:57.917   525   542 I ActivityTaskManager: Displayed app.windbro/.MainActivity for user 0: +994ms
+12-27 23:14:57.944  6290  6290 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@aa03d0
+12-27 23:14:57.945   525  2098 W InputManager-JNI: Input channel object '3c46e84 app.windbro.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity (client)' was disposed without first being removed with the input manager!
+12-27 23:14:57.959  1766  2255 W A       : Didn't find the session (MAIN_FEED, true)
+12-27 23:14:57.960  1766  2255 W A       : Didn't find the session (MAIN_FEED, false)
+12-27 23:14:57.980  1032  1341 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-27 23:14:57.980  1032  1341 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-27 23:14:58.024  5309  5321 I FontLog : Received query Google Sans:500, URI content://com.google.android.gms.fonts [CONTEXT service_id=132 ]
+12-27 23:14:58.024  5309  5321 I FontLog : Query [Google Sans:500] resolved to {Google Sans, wdth 100.0, wght 500, ital 0.0, bestEffort false} [CONTEXT service_id=132 ]
+12-27 23:14:58.102   840   897 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@63d327d
+12-27 23:14:58.108   525  2156 W InputManager-JNI: Input channel object '399f349 Splash Screen app.windbro (client)' was disposed without first being removed with the input manager!
+12-27 23:14:58.111  1766  1766 W A       : Could not collect restore state: The DisplayCoordinator's controller has not taken over yet.
+12-27 23:14:58.128  1108  1149 I ImeTracker: com.google.android.apps.nexuslauncher:28fd20de: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-27 23:14:58.128   525   905 I ImeTracker: com.google.android.apps.nexuslauncher:28fd20de: onCancelled at PHASE_SERVER_SHOULD_HIDE
+12-27 23:14:58.135  1108  2073 D OneSearchSuggestProvider: Shut down the binder channel
+12-27 23:14:58.143  1766  2291 W A       : RenderableStreamDataSource#loadData - failed precheck
+12-27 23:14:58.143  1766  2291 W A       : DiscoverPrecheckException(precheckFailureReason=com.google.android.apps.search.googleapp.discover.w.a.c@cc4edf4)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.w.bb.d(PG:16)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.w.ap.invokeSuspend(PG:5)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.w.ap.invoke(PG:1)
+12-27 23:14:58.143  1766  2291 W A       : 	at kotlinx.coroutines.f.b.a(PG:1)
+12-27 23:14:58.143  1766  2291 W A       : 	at kotlinx.coroutines.m.a(PG:11)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.v.bb.f(PG:2)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.v.bb.d(PG:15)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.apps.search.googleapp.discover.v.an.invokeSuspend(PG:1)
+12-27 23:14:58.143  1766  2291 W A       : 	at i.c.b.a.a.resumeWith(PG:4)
+12-27 23:14:58.143  1766  2291 W A       : 	at kotlinx.coroutines.ea.mn(PG:6)
+12-27 23:14:58.143  1766  2291 W A       : 	at kotlinx.coroutines.a.resumeWith(PG:3)
+12-27 23:14:58.143  1766  2291 W A       : 	at i.c.b.a.a.resumeWith(PG:9)
+12-27 23:14:58.143  1766  2291 W A       : 	at kotlinx.coroutines.bk.run(PG:14)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.apps.tiktok.coroutines.f.run(PG:1)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.libraries.i.ae.run(PG:1)
+12-27 23:14:58.143  1766  2291 W A       : 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1145)
+12-27 23:14:58.143  1766  2291 W A       : 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:644)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.libraries.i.k.run(PG:2)
+12-27 23:14:58.143  1766  2291 W A       : 	at com.google.android.libraries.i.p.run(PG:4)
+12-27 23:14:58.143  1766  2291 W A       : 	at java.lang.Thread.run(Thread.java:1012)
+12-27 23:14:58.186  5309  5319 I FontLog : Pulling font file for id = 2, cache size = 2 [CONTEXT service_id=132 ]
+12-27 23:14:58.288  5309  5321 I FontLog : Font PFD returned from cache for {Google Sans, wdth 100.0, wght 500, ital 0.0, bestEffort false} [CONTEXT service_id=132 ]
+12-27 23:14:58.288  5309  5321 I FontLog : Fetch {Google Sans, wdth 100.0, wght 500, ital 0.0, bestEffort false} end status Status{statusCode=SUCCESS, resolution=null} [CONTEXT service_id=132 ]
+12-27 23:14:58.305  5309  5321 I FontLog : Pulling font file for id = 3, cache size = 3 [CONTEXT service_id=132 ]
+12-27 23:14:58.315  6212  6212 I ImeTracker: app.windbro:526653a3: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:58.315  6212  6212 D InsetsController: show(ime(), fromIme=false)
+12-27 23:14:58.315  6212  6212 I ImeTracker: app.windbro:526653a3: onFailed at PHASE_CLIENT_REQUEST_IME_SHOW
+12-27 23:14:58.494  1766  2292 I A       : GMSCore Auth returned 0 accounts.
+12-27 23:14:58.494  1766  2292 I A       : GoogleOwnersProvider returned 0 accounts.
+12-27 23:14:58.513  1766  2292 I A       : GMSCore Auth returned 0 accounts.
+12-27 23:14:58.513  1766  2292 I A       : GoogleOwnersProvider returned 0 accounts.
+12-27 23:14:58.560  1108  1410 I IPCThreadState: oneway function results for code 2 on binder at 0x7a087f028ae0 will be dropped but finished with status UNKNOWN_TRANSACTION
+12-27 23:14:58.562  1108  1108 D SearchTargetUtil:  query= size=15
+12-27 23:14:58.563  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=ebenezer movie digital release,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=ebenezer movie digital release searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: b1717f3c-eef5-4b29-a577-bbd488a1892e
+12-27 23:14:58.564  1108  1108 D SearchTargetUtil: layoutType=extra_tall_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{bitmap_url=data:image/jpeg;base64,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,suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=true,is_personal=false,suggest_raw_text=cooper rush,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=Cooper Rush searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: e649c8ac-025e-452b-bbe1-106ece30bd8f
+12-27 23:14:58.565  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=vanguard mega cap growth etf,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=vanguard mega cap growth etf searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: e72cc5ac-ee2d-4df5-8d35-c11155db5757
+12-27 23:14:58.565  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=iran israel war,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=iran israel war searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: f2d4d85d-4a09-4ab5-9938-e635ff2088ba
+12-27 23:14:58.566  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=january weather forecast,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=january weather forecast searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 4dff6e75-bac7-46f5-b566-e5d2864be115
+12-27 23:14:58.566  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=overlooked google pixel tools,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=overlooked google pixel tools searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 88929f71-c1cd-455d-9648-51b814420b4e
+12-27 23:14:58.567  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=illinois man dies from tick bite,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=illinois man dies from tick bite searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 204d1028-0982-4984-98c8-54a5babb7760
+12-27 23:14:58.567  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=moon jupiter and mars,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=moon jupiter and mars searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 832f0643-d791-49fb-87ea-e42ae28f7e79
+12-27 23:14:58.567  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=crave drama season 2 2027,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=crave drama season 2 2027 searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: a8277442-8fdc-40f8-8ce2-528b97cb543e
+12-27 23:14:58.568  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=nfl football playoff picture,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=nfl football playoff picture searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 3ae6b0e2-97bb-4d37-b074-6530ab9544ee
+12-27 23:14:58.568  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=retirement benefits social security,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=retirement benefits social security searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 027b5500-1ceb-4be1-b0db-1c8cb71fb012
+12-27 23:14:58.568  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=erika kirk children,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=erika kirk children searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 7922d8b1-089c-4925-80fd-d48b8eb69d70
+12-27 23:14:58.569  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=samsung galaxy s27 ultra,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=samsung galaxy s27 ultra searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 03d713d0-ab09-473c-a919-b301d29416f8
+12-27 23:14:58.569  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=free pass royale clash royale,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=free pass royale clash royale searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 374fc898-f3be-462b-a0c3-812de3b826c8
+12-27 23:14:58.569  1108  1108 D SearchTargetUtil: layoutType=short_icon_row resultType=131072 packageName=com.google.android.googlequicksearchbox extras=Bundle{suggestion_type=33,suggest_truncate_start=false,is_answer=false,is_entity=false,is_personal=false,suggest_raw_text=world junior hockey championships,group_id=web318135,response_id=165a1906-b2a6-4ad1-bc4e-14dcba78c252,support_query_builder=false,} searchAction=world junior hockey championships searchActionExtras=Bundle{learn_more_url=https://support.google.com/websearch/answer/106230?hl=106230,suggestion_action_text=Report this,should_start_for_result=true,allow_pinning=true,skip_logging_in_target_handler=false,suggestion_action_rpc=2,}ParentID: null targetID: 6c0fdf78-aa61-4d0d-9c05-c22b70871e43
+12-27 23:14:59.049  6212  6212 I ImeTracker: app.windbro:d20eba4: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:59.049  6212  6212 D InsetsController: show(ime(), fromIme=false)
+12-27 23:14:59.050  6212  6212 I ImeTracker: app.windbro:d20eba4: onFailed at PHASE_CLIENT_REQUEST_IME_SHOW
+12-27 23:14:59.232  5309  5309 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.contextmanager.service.ContextManagerService.START pkg=com.google.android.gms }
+12-27 23:14:59.369  6212  6220 W app.windbro: Cleared Reference was only reachable from finalizer (only reported once)
+12-27 23:14:59.435  6212  6212 I ImeTracker: app.windbro:b3d66814: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-27 23:14:59.435  6212  6212 I ImeTracker: app.windbro:b3d66814: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-27 23:14:59.436  6212  6212 I ImeTracker: app.windbro:e10a6b7e: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:59.436  6212  6212 I ImeTracker: app.windbro:e10a6b7e: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-27 23:14:59.436  6212  6212 I ImeTracker: app.windbro:e10a6b7e: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-27 23:14:59.437   525  2161 I ImeTracker: app.windbro:e10a6b7e: setFinished on previously finished token at PHASE_CLIENT_APPLY_ANIMATION with STATUS_CANCEL
+12-27 23:14:59.488  6212  6236 D EGL_emulation: app_time_stats: avg=199.07ms min=93.22ms max=400.48ms count=8
+12-27 23:15:00.161  1658  1983 I AiAiEcho: Predicting[0]:
+12-27 23:15:00.161  1658  1983 I AiAiEcho: EchoTargets:
+12-27 23:15:00.161  1658  1983 I AiAiEcho: Filtered by AiAi flag check:
+12-27 23:15:00.161  1658  1983 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata:
+12-27 23:15:00.161  1658  1983 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface lockscreen with targets# 0 (types=[])
+12-27 23:15:00.165   840   840 W PageIndicator: Total number of pages invalid: 0. Assuming 1 page.
+12-27 23:15:00.205   840   911 D EGL_emulation: app_time_stats: avg=60176.30ms min=60176.30ms max=60176.30ms count=1
+12-27 23:15:00.459  1654  1910 D PickerSyncController: syncAllMedia
+12-27 23:15:00.460  1654  1910 D PickerSyncController: syncAllMediaFromProvider() LOCAL, auth=com.android.providers.media.photopicker, retry=true
+12-27 23:15:00.460  1654  1910 D PickerSyncController: getSyncRequestParams() LOCAL, auth=com.android.providers.media.photopicker
+12-27 23:15:00.502  6212  6236 D EGL_emulation: app_time_stats: avg=103.31ms min=66.24ms max=220.37ms count=9
+12-27 23:15:00.528  1654  1910 D PickerSyncController:    Latest ID/Gen=1407:88e5eade-6d15-4278-8910-ab28445dbfdb:external_primary/24
+12-27 23:15:00.529  1654  1910 D PickerSyncController:    Cached ID/Gen=null/-1
+12-27 23:15:00.529  1654  1910 D PickerSyncController:    RESULT=SyncRequestParams{type=MEDIA_FULL, gen=0, latest=Bundle[{last_media_sync_generation=24, media_collection_id=1407:88e5eade-6d15-4278-8910-ab28445dbfdb:external_primary}]}
+12-27 23:15:00.529  1654  1910 I PickerSyncController: Executing SyncReset. isLocal: true. authority: com.android.providers.media.photopicker
+12-27 23:15:00.600  1654  1910 I PickerSyncController: SyncReset. isLocal:true. authority: com.android.providers.media.photopicker. result count: 0
+12-27 23:15:00.604  1654  1910 I PickerSyncController: Executing SyncAdd. isLocal: true. authority: com.android.providers.media.photopicker
+12-27 23:15:00.606  1654  1910 I PickerSyncController: Paged sync successful. QueryArgs: Bundle[{}]. Result count: 5. Cursor count: 5
+12-27 23:15:00.607  1654  1910 D PickerSyncController: syncAllMediaFromProvider() CLOUD, auth=null, retry=true
+12-27 23:15:00.607  1654  1910 D PickerSyncController: getSyncRequestParams() CLOUD, auth=null
+12-27 23:15:00.607  1654  1910 D PickerSyncController:    RESULT=SyncRequestParams{type=MEDIA_RESET, gen=0, latest=null}
+12-27 23:15:00.607  1654  1910 I PickerSyncController: Executing SyncReset. isLocal: false. authority: null
+12-27 23:15:00.607  1654  1910 I PickerSyncController: SyncReset. isLocal:false. authority: null. result count: 0
+12-27 23:15:00.607  1654  1910 D PickerSyncController: Ignoring cache media info for null authority with bundle: null
+12-27 23:15:00.607  1654  1910 I PickerSyncController: Executing SyncAlbumReset. isLocal: true. authority: com.android.providers.media.photopicker. albumId: null
+12-27 23:15:00.616  1654  1910 I PickerSyncController: Successfully executed SyncResetAlbum. authority: com.android.providers.media.photopicker. albumId: null. Result count: 0
+12-27 23:15:00.616  1654  1910 I PickerSyncController: Executing SyncAlbumReset. isLocal: false. authority: null. albumId: null
+12-27 23:15:00.616  1654  1910 I PickerSyncController: Successfully executed SyncResetAlbum. authority: null. albumId: null. Result count: 0
+12-27 23:15:00.683  1766  2292 I BistoDBWrapper: Close DB
+12-27 23:15:01.567  6212  6236 D EGL_emulation: app_time_stats: avg=91.71ms min=53.42ms max=159.31ms count=11
+12-27 23:15:02.579  6212  6236 D EGL_emulation: app_time_stats: avg=98.01ms min=56.90ms max=144.15ms count=10
+12-27 23:15:03.627  6212  6236 D EGL_emulation: app_time_stats: avg=91.94ms min=57.02ms max=141.06ms count=11
+12-27 23:15:04.270   840   840 D StatusBarIconController: ignoring old pipeline callback because the new wifi icon is enabled
+12-27 23:15:04.724  6212  6236 D EGL_emulation: app_time_stats: avg=98.11ms min=69.93ms max=119.17ms count=11
+12-27 23:15:05.747  6212  6236 D EGL_emulation: app_time_stats: avg=99.03ms min=57.55ms max=125.39ms count=10
+12-27 23:15:05.808   840   840 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-27 23:15:06.824  6212  6236 D EGL_emulation: app_time_stats: avg=96.77ms min=64.49ms max=128.13ms count=11
+12-27 23:15:07.905  6212  6236 D EGL_emulation: app_time_stats: avg=95.72ms min=65.35ms max=124.08ms count=11
+12-27 23:15:09.006  6212  6236 D EGL_emulation: app_time_stats: avg=96.37ms min=51.68ms max=170.91ms count=11
+12-27 23:15:10.007  6212  6236 D EGL_emulation: app_time_stats: avg=96.77ms min=62.54ms max=121.57ms count=10
+12-27 23:15:11.019  6212  6236 D EGL_emulation: app_time_stats: avg=90.20ms min=64.53ms max=107.93ms count=11
+12-27 23:15:11.223  1654  1695 W MediaProvider: isAppCloneUserPair for user 0: false
+12-27 23:15:11.267  5309  6055 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 343 [CONTEXT service_id=218 ]
+12-27 23:15:11.280  5309  6385 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 21 uptime_millis: 21 exec_start_elapsed_seconds: 343 [CONTEXT service_id=218 ]
+12-27 23:15:11.383  1654  1695 I MediaProvider: Open with lower FS for /storage/emulated/0/Pictures/WindBroScreenshots/07-main-connected.png. Uid: 10192
+12-27 23:15:11.564  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 343 [CONTEXT service_id=218 ]
+12-27 23:15:11.568  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 29 uptime_millis: 29 exec_start_elapsed_seconds: 343 [CONTEXT service_id=218 ]
+12-27 23:15:11.755  1654  1695 W MediaProvider: isAppCloneUserPair for user 0: false
+12-27 23:15:11.881  5309  5364 W .gms.persistent: Long monitor contention with owner lowpool[29] (6091) at void byui.f(byps, byps)(:com.google.android.gms@231818047@23.18.18 (190800-535401451):5) waiters=0 in void byui.f(byps, byps) for 104ms
+12-27 23:15:11.949  5309  6385 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:5 exec_start_elapsed_seconds: 344 [CONTEXT service_id=218 ]
+12-27 23:15:11.958  5309  6385 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:5 result: 1 elapsed_millis: 30 uptime_millis: 30 exec_start_elapsed_seconds: 344 [CONTEXT service_id=218 ]
+12-27 23:15:12.086  6212  6236 D EGL_emulation: app_time_stats: avg=117.06ms min=56.07ms max=251.77ms count=9
+12-27 23:15:12.251  1654  1695 I MediaProvider: Open with lower FS for /storage/emulated/0/Pictures/WindBroScreenshots/08-main-after-disconnect.png. Uid: 10192
+12-27 23:15:12.392  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: PAUSED
+12-27 23:15:12.392  6212  6212 V ActivityScenario: Update currentActivityStage to PAUSED, currentActivity=app.windbro.MainActivity@f94027c
+12-27 23:15:12.394   840   898 D SplashScreenView: Build android.window.SplashScreenView{5d6df2c V.E...... ......ID 0,0-0,0}
+12-27 23:15:12.394   840   898 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-27 23:15:12.394   840   898 D SplashScreenView: Branding: view: android.view.View{c849df5 G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-27 23:15:12.452   402   402 I BpBinder: onLastStrongRef automatically unlinking death recipients:
+12-27 23:15:12.485  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 344 [CONTEXT service_id=218 ]
+12-27 23:15:12.558  5309  6055 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 129 uptime_millis: 129 exec_start_elapsed_seconds: 344 [CONTEXT service_id=218 ]
+12-27 23:15:12.785  6290  6309 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-27 23:15:12.790  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: STOPPED
+12-27 23:15:12.793  6212  6212 V ActivityScenario: Update currentActivityStage to STOPPED, currentActivity=app.windbro.MainActivity@f94027c
+12-27 23:15:12.854  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@f94027c in: DESTROYED
+12-27 23:15:12.855  6212  6212 V ActivityScenario: Update currentActivityStage to DESTROYED, currentActivity=null
+12-27 23:15:12.876  6212  6231 D IdlingRegistry: Unregistering idling resources: [androidx.compose.ui.test.EspressoLink@37e2338]
+12-27 23:15:12.885  6212  6212 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@7a07bda
+12-27 23:15:12.890   525  2156 W InputManager-JNI: Input channel object '9af175a app.windbro/app.windbro.MainActivity (client)' was disposed without first being removed with the input manager!
+12-27 23:15:12.893  6212  6231 I TestRunner: finished: connectDisconnectWithFakeTunnelAndRapidTaps(app.windbro.WindBroUiTest)

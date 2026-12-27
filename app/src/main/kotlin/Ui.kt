@@ -118,7 +118,7 @@ fun WindBroApp(
                 Brush.verticalGradient(
                     listOf(
                         MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.07f),
                         MaterialTheme.colorScheme.background,
                     )
                 )
@@ -774,7 +774,7 @@ private fun ServerCard(
             .semantics { contentDescription = "server ${center.countryCode} ${center.city}" },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer
             else MaterialTheme.colorScheme.surface
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
@@ -983,7 +983,7 @@ private fun SettingsScreen(
                 ),
             ) { Text(strings.signOut) }
             Text(
-                "${strings.version} 2.0.0-beta.1 · sing-box 1.14.11",
+                "WindBro 2.0.0-beta.1 · sing-box 1.14.11",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

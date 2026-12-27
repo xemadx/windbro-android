@@ -2,6 +2,7 @@ package app.windbro
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +41,7 @@ fun FlagImage(countryCode: String, modifier: Modifier = Modifier) {
             .size(width = 44.dp, height = 33.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
             .semantics { contentDescription = "flag $countryCode" },
         contentAlignment = Alignment.Center,
     ) {

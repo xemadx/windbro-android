@@ -1,0 +1,191 @@
+12-27 23:14:52.421  6212  6231 I TestRunner: started: loginFormShowsAndSignsIn(app.windbro.WindBroUiTest)
+12-27 23:14:52.428  6212  6231 D IdlingRegistry: Registering idling resources: [androidx.compose.ui.test.EspressoLink@2afaf6c]
+12-27 23:14:52.467   139   139 I hwservicemanager: getTransport: Cannot find entry android.hardware.graphics.mapper@4.0::IMapper/default in either framework or device VINTF manifest.
+12-27 23:14:52.473  6290  6309 I Gralloc4: mapper 4.x is not supported
+12-27 23:14:52.482  6212  6231 W Settings: Setting always_finish_activities has moved from android.provider.Settings.System to android.provider.Settings.Global, returning read-only value.
+12-27 23:14:52.515   840   898 D SplashScreenView: Build android.window.SplashScreenView{f8cea4d V.E...... ......ID 0,0-0,0}
+12-27 23:14:52.515   840   898 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-27 23:14:52.515   840   898 D SplashScreenView: Branding: view: android.view.View{2f16902 G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-27 23:14:52.761  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: PRE_ON_CREATE
+12-27 23:14:52.762  6212  6212 V ActivityScenario: Activity lifecycle changed event received but ignored because the reported transition was not ON_CREATE while the last known transition was PRE_ON_CREATE
+12-27 23:14:52.780  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: CREATED
+12-27 23:14:52.781  6212  6212 V ActivityScenario: Update currentActivityStage to CREATED, currentActivity=app.windbro.MainActivity@b59870
+12-27 23:14:52.783  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: STARTED
+12-27 23:14:52.784  6212  6212 V ActivityScenario: Update currentActivityStage to STARTED, currentActivity=app.windbro.MainActivity@b59870
+12-27 23:14:52.786  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: RESUMED
+12-27 23:14:52.787  6212  6212 V ActivityScenario: Update currentActivityStage to RESUMED, currentActivity=app.windbro.MainActivity@b59870
+12-27 23:14:52.804   525  2098 W ServiceManagerCppClient: Permission failure: android.permission.ROTATE_SURFACE_FLINGER from uid=10193 pid=0
+12-27 23:14:52.804   525  2098 D PermissionCache: checking android.permission.ROTATE_SURFACE_FLINGER for uid=10193 => denied (646 us)
+12-27 23:14:52.804   525  2098 W ServiceManagerCppClient: Permission failure: android.permission.INTERNAL_SYSTEM_WINDOW from uid=10193 pid=0
+12-27 23:14:52.804   525  2098 D PermissionCache: checking android.permission.INTERNAL_SYSTEM_WINDOW for uid=10193 => denied (35 us)
+12-27 23:14:52.805   525  2098 W ServiceManagerCppClient: Permission failure: android.permission.ACCESS_SURFACE_FLINGER from uid=10193 pid=0
+12-27 23:14:52.805   525  2098 D PermissionCache: checking android.permission.ACCESS_SURFACE_FLINGER for uid=10193 => denied (25 us)
+12-27 23:14:52.828  6212  6212 D AutofillManager: Fill dialog is enabled:false, hints=[password, passwordAuto, creditCardNumber, creditCardSecurityCode, creditCardExpirationDate]
+12-27 23:14:53.196   840   897 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@3d6316d
+12-27 23:14:53.199   525  2098 W InputManager-JNI: Input channel object '8cc4dc8 Splash Screen app.windbro.test (client)' was disposed without first being removed with the input manager!
+12-27 23:14:53.491   525   542 W ziparchive: Unable to open '/data/app/~~rvPb9RpYBlg9GttkLzYwFw==/app.windbro-k6aJNCC0tn88hQ9KgGlaVA==/base.dm': No such file or directory
+12-27 23:14:53.492   525   542 I ActivityTaskManager: Displayed app.windbro/.MainActivity for user 0: +1s4ms
+12-27 23:14:53.494  6212  6212 I Choreographer: Skipped 39 frames!  The application may be doing too much work on its main thread.
+12-27 23:14:53.504  6290  6290 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@35422d2
+12-27 23:14:53.509   525  2098 W InputManager-JNI: Input channel object 'f8d0d04 app.windbro.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity (client)' was disposed without first being removed with the input manager!
+12-27 23:14:53.520   840   897 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@acade49
+12-27 23:14:53.585  1654  1695 W MediaProvider: isAppCloneUserPair for user 0: false
+12-27 23:14:53.600   525  2098 W InputManager-JNI: Input channel object '82bb421 Splash Screen app.windbro (client)' was disposed without first being removed with the input manager!
+12-27 23:14:53.894  5309  6281 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:53.911  5309  6281 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 50 uptime_millis: 50 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:53.964  1654  1695 I MediaProvider: Open with lower FS for /storage/emulated/0/Pictures/WindBroScreenshots/01-login-fa.png. Uid: 10192
+12-27 23:14:53.994  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.icing.indexapi.OneoffRebuildIndexService started execution. cause:5 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:54.003  5309  6281 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.icing.indexapi.OneoffRebuildIndexService finished executing. cause:5 result: 1 elapsed_millis: 13 uptime_millis: 13 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:54.120  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:54.124  5309  6091 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 10 uptime_millis: 10 exec_start_elapsed_seconds: 326 [CONTEXT service_id=218 ]
+12-27 23:14:54.134   525  1877 D ConnectivityService: requestNetwork for uid/pid:10132/1766 activeRequest: null callbackRequest: 157 [NetworkRequest [ REQUEST id=157, [ Transports: CELLULAR Capabilities: INTERNET&NOT_RESTRICTED&TRUSTED&NOT_VPN&NOT_VCN_MANAGED Uid: 10132 RequestorUid: 10132 RequestorPkg: com.google.android.googlequicksearchbox UnderlyingNetworks: Null] ]] callback flags: 0 order: 2147483647
+12-27 23:14:54.138  6212  6212 I ImeTracker: app.windbro:ed471676: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:54.138  6212  6212 D InsetsController: show(ime(), fromIme=false)
+12-27 23:14:54.139   337   369 I netd    : networkSetPermissionForNetwork(101, 0) <2.47ms>
+12-27 23:14:54.139  6212  6212 I ImeTracker: app.windbro:ed471676: onFailed at PHASE_CLIENT_REQUEST_IME_SHOW
+12-27 23:14:54.157   525   771 D ConnectivityService: NetReassign [157 : null → 101] [c 0] [a 16] [i 5]
+12-27 23:14:54.157   525   771 D ConnectivityService: reportNetworkConnectivity(100, false) by 10132
+12-27 23:14:54.157  1007  2480 D NetworkMonitor/100: Forcing reevaluation for UID 10132. Dns signal count: 0
+12-27 23:14:54.163  1007  6324 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.165  1007  6324 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.166  1007  6323 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.166  1007  6323 D TrafficStats: tagSocket(68) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.167   337  6325 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-27 23:14:54.167   337  6325 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd300411fd0
+12-27 23:14:54.172   337  6326 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-27 23:14:54.172   337  6326 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd3a04199e0
+12-27 23:14:54.172   337  6328 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-27 23:14:54.179   337  6327 I resolv  : ResNSendHandler::run: 0 / {100 983140 100 983140 1073 1}
+12-27 23:14:54.182   337  6328 I resolv  : res_nsend: used send_dg 272 terrno: 0
+12-27 23:14:54.183  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.186   337  6327 I resolv  : res_nsend: used send_dg 92 terrno: 0
+12-27 23:14:54.191  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.197  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.211  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.217  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.217  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.218  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.219  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.220  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.223  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.224  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.230  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.231  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.234  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.239  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.241  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.243  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.244  1007  6323 D NetworkMonitor/100: PROBE_DNS www.google.com 77ms OK 142.251.153.119,142.251.154.119,142.251.157.119,142.251.150.119,142.251.152.119,142.251.156.119,142.251.155.119,142.251.151.119,2001:4860:482c:7700::,2001:4860:482b:7700::,2001:4860:4826:7700::,2001:4860:4829:7700::,2001:4860:482a:7700::,2001:4860:482d:7700::,2001:4860:4828:7700::,2001:4860:4827:7700::
+12-27 23:14:54.246  1007  1007 D TrafficStats: tagSocket(6) with statsTag=0xffffffff, statsUid=-1
+12-27 23:14:54.246   337  6329 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-27 23:14:54.246   337  6330 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-27 23:14:54.247   337  6330 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd3a04199e0
+12-27 23:14:54.247   337  6330 I resolv  : doQuery: rcode=0, ancount=8, return value=368
+12-27 23:14:54.251  1007  6324 D NetworkMonitor/100: PROBE_DNS connectivitycheck.gstatic.com 88ms OK 142.251.150.120,2001:4860:4826:7800::
+12-27 23:14:54.259   337  6332 I resolv  : GetAddrInfoHandler::run: {100 983140 100 983140 1073 1}
+12-27 23:14:54.261   337  6334 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-27 23:14:54.261   337  6334 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd300412330
+12-27 23:14:54.261   337  6334 I resolv  : doQuery: rcode=0, ancount=1, return value=92
+12-27 23:14:54.262   337  6333 I resolv  : res_nmkquery: (QUERY, IN, AAAA)
+12-27 23:14:54.262   337  6333 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd300411fd0
+12-27 23:14:54.262   337  6333 I resolv  : doQuery: rcode=0, ancount=1, return value=104
+12-27 23:14:54.263  1007  6324 D TrafficStats: tagSocket(6) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.264   337  6331 I resolv  : res_nmkquery: (QUERY, IN, A)
+12-27 23:14:54.264   337  6331 I resolv  : resolv_cache_lookup: FOUND IN CACHE entry=0x7dd4e041e2d0
+12-27 23:14:54.264   337  6331 I resolv  : doQuery: rcode=0, ancount=8, return value=272
+12-27 23:14:54.265  1007  6323 D TrafficStats: tagSocket(106) with statsTag=0xffffff81, statsUid=-1
+12-27 23:14:54.285  1007  6324 D NetworkMonitor/100: PROBE_HTTP http://connectivitycheck.gstatic.com/generate_204 time=27ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Sun, 27 Dec 2026 23:14:54 GMT], X-Android-Received-Millis=[1798413294283], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1798413294273]}
+12-27 23:14:54.291  1007  6323 D NetworkMonitor/100: PROBE_HTTPS https://www.google.com/generate_204 time=46ms ret=204 request={Connection=[close], User-Agent=[Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/60.0.3112.32 Safari/537.36]} headers={null=[HTTP/1.1 204 No Content], Alt-Svc=[h3=":443"; ma=2592000,h3-29=":443"; ma=2592000], Connection=[close], Content-Length=[0], Cross-Origin-Resource-Policy=[cross-origin], Date=[Sun, 27 Dec 2026 23:14:54 GMT], X-Android-Received-Millis=[1798413294290], X-Android-Response-Source=[NETWORK 204], X-Android-Selected-Protocol=[http/1.1], X-Android-Sent-Millis=[1798413294285]}
+12-27 23:14:54.292  1007  6322 D NetworkMonitor/100: isCaptivePortal: isSuccessful()=true isPortal()=false RedirectUrl=null isPartialConnectivity()=false Time=130ms
+12-27 23:14:54.294   525   771 D ConnectivityService: [100 WIFI] validation passed
+12-27 23:14:54.437  5107  5107 D CompatibilityChangeReporter: Compat change id reported: 150939131; UID 10118; state: ENABLED
+12-27 23:14:54.439  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.gestures.DoubleTapPowerPreferenceController
+12-27 23:14:54.450  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.deviceinfo.hardwareinfo.DeviceModelPreferenceController
+12-27 23:14:54.486  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.MediaVolumePreferenceController
+12-27 23:14:54.509  5765  5780 D MediaVolumePreCtrl: The slice doesn't support end item
+12-27 23:14:54.517  5765  5785 D VolumeSliceHelper: Unregistering uri broadcast relay: content://com.android.settings.slices/action/media_volume
+12-27 23:14:54.518  5765  5765 D SettingsSliceProvider: Stopping background worker for: content://com.android.settings.slices/action/media_volume
+12-27 23:14:54.519  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.CallVolumePreferenceController
+12-27 23:14:54.542  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.SeparateRingVolumePreferenceController
+12-27 23:14:54.544  5765  5785 D VolumeSliceHelper: Unregistering uri broadcast relay: content://com.android.settings.slices/action/call_volume
+12-27 23:14:54.548  5765  5785 D VolumeSliceHelper: Unregistering uri broadcast relay: content://com.android.settings.slices/action/separate_ring_volume
+12-27 23:14:54.548  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.NotificationVolumePreferenceController
+12-27 23:14:54.552  5765  5785 D VolumeSliceHelper: Unregistering uri broadcast relay: content://com.android.settings.slices/action/notification_volume
+12-27 23:14:54.552  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.AlarmVolumePreferenceController
+12-27 23:14:54.564  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.notification.AlarmVolumePreferenceController
+12-27 23:14:54.564  5765  5785 D VolumeSliceHelper: Unregistering uri broadcast relay: content://com.android.settings.slices/action/alarm_volume
+12-27 23:14:54.564  5765  5785 D SliceBroadcastRelay: Unregistering uri broadcast relay: content://com.android.settings.slices/action/volume_slices
+12-27 23:14:54.568  5765  5780 D SliceBuilder: Creating slice for: com.android.settings.accessibility.MagnificationGesturesPreferenceController
+12-27 23:14:54.575  5765  6262 W ElapsedTimeUtils: getElapsedTime: sSuwFinishedTimeStamp is null
+12-27 23:14:54.576  5765  6257 D SlicesIndexer: Slices already indexed - returning.
+12-27 23:14:54.577  5765  6257 D VolumeSliceHelper: Registering uri for broadcast relay: content://com.android.settings.slices/action/separate_ring_volume
+12-27 23:14:54.577  5765  6257 D SliceBroadcastRelay: Registering Uri for broadcast relay: content://com.android.settings.slices/action/volume_slices
+12-27 23:14:54.578  5765  6257 D SettingsSliceProvider: Built slice (content://com.android.settings.slices/action/separate_ring_volume) in: 2
+12-27 23:14:54.590  5765  5785 D SliceBuilder: Creating slice for: com.android.settings.notification.SeparateRingVolumePreferenceController
+12-27 23:14:54.602  5765  6262 W ElapsedTimeUtils: getElapsedTime: sSuwFinishedTimeStamp is null
+12-27 23:14:54.602  5765  6256 D SlicesIndexer: Slices already indexed - returning.
+12-27 23:14:54.603  5765  6256 D VolumeSliceHelper: Registering uri for broadcast relay: content://com.android.settings.slices/action/media_volume
+12-27 23:14:54.603  5765  6256 D SettingsSliceProvider: Built slice (content://com.android.settings.slices/action/media_volume) in: 1
+12-27 23:14:54.604  5765  5765 D SettingsSliceProvider: Starting background worker for: content://com.android.settings.slices/action/media_volume
+12-27 23:14:54.607  5765  5785 D SliceBuilder: Creating slice for: com.android.settings.notification.MediaVolumePreferenceController
+12-27 23:14:54.608  5765  5785 D MediaVolumePreCtrl: The slice doesn't support end item
+12-27 23:14:54.612  5765  6257 W LocalMediaManager: BluetoothAdapter is null or muting expected device not exist
+12-27 23:14:54.613  5765  5780 W ElapsedTimeUtils: getElapsedTime: sSuwFinishedTimeStamp is null
+12-27 23:14:54.613  5765  6256 D SlicesIndexer: Slices already indexed - returning.
+12-27 23:14:54.614  5765  6256 D VolumeSliceHelper: Registering uri for broadcast relay: content://com.android.settings.slices/action/call_volume
+12-27 23:14:54.616  5765  6262 D SliceBuilder: Creating slice for: com.android.settings.notification.CallVolumePreferenceController
+12-27 23:14:54.617  5765  6256 D SettingsSliceProvider: Built slice (content://com.android.settings.slices/action/call_volume) in: 4
+12-27 23:14:54.619  5765  6262 D SliceBuilder: Creating slice for: com.android.settings.deviceinfo.firmwareversion.FirmwareVersionDetailPreferenceController
+12-27 23:14:54.621  5765  5785 W ElapsedTimeUtils: getElapsedTime: sSuwFinishedTimeStamp is null
+12-27 23:14:54.622  5765  6257 D SlicesIndexer: Slices already indexed - returning.
+12-27 23:14:54.622  5765  6257 D VolumeSliceHelper: Registering uri for broadcast relay: content://com.android.settings.slices/action/notification_volume
+12-27 23:14:54.623  5765  6257 D SettingsSliceProvider: Built slice (content://com.android.settings.slices/action/notification_volume) in: 2
+12-27 23:14:54.624  5765  6262 D SliceBuilder: Creating slice for: com.android.settings.notification.NotificationVolumePreferenceController
+12-27 23:14:54.656  6212  6212 I ImeTracker: app.windbro:5f568e6b: onRequestShow at ORIGIN_CLIENT_SHOW_SOFT_INPUT reason SHOW_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:54.656  6212  6212 D InsetsController: show(ime(), fromIme=false)
+12-27 23:14:54.657  6212  6212 I ImeTracker: app.windbro:5f568e6b: onFailed at PHASE_CLIENT_REQUEST_IME_SHOW
+12-27 23:14:54.952  6212  6236 D EGL_emulation: app_time_stats: avg=245.00ms min=110.75ms max=394.83ms count=6
+12-27 23:14:55.132   525   534 I system_server: Background young concurrent copying GC freed 636356(24MB) AllocSpace objects, 19(2236KB) LOS objects, 46% free, 28MB/52MB, paused 5.278ms,88us total 224.242ms
+12-27 23:14:55.333  6212  6212 I ImeTracker: app.windbro:cedb9f9a: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT
+12-27 23:14:55.333  6212  6212 I ImeTracker: app.windbro:cedb9f9a: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-27 23:14:55.334  6212  6212 I ImeTracker: app.windbro:ea05afbd: onRequestHide at ORIGIN_CLIENT_HIDE_SOFT_INPUT reason HIDE_SOFT_INPUT_BY_INSETS_API
+12-27 23:14:55.334  6212  6212 I ImeTracker: app.windbro:ea05afbd: onFailed at PHASE_CLIENT_VIEW_SERVED
+12-27 23:14:55.334   525  1877 I ImeTracker: app.windbro:ea05afbd: setFinished on previously finished token at PHASE_CLIENT_APPLY_ANIMATION with STATUS_CANCEL
+12-27 23:14:55.335  6212  6212 I ImeTracker: app.windbro:ea05afbd: onCancelled at PHASE_CLIENT_APPLY_ANIMATION
+12-27 23:14:55.406  1654  1695 W MediaProvider: isAppCloneUserPair for user 0: false
+12-27 23:14:55.471  5309  6281 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 327 [CONTEXT service_id=218 ]
+12-27 23:14:55.476  5309  6281 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 13 uptime_millis: 13 exec_start_elapsed_seconds: 327 [CONTEXT service_id=218 ]
+12-27 23:14:55.557  1654  1695 I MediaProvider: Open with lower FS for /storage/emulated/0/Pictures/WindBroScreenshots/02-main-disconnected.png. Uid: 10192
+12-27 23:14:55.712   840   898 D SplashScreenView: Build android.window.SplashScreenView{551932d V.E...... ......ID 0,0-0,0}
+12-27 23:14:55.712   840   898 D SplashScreenView: Icon: view: null drawable: null size: 0
+12-27 23:14:55.712   840   898 D SplashScreenView: Branding: view: android.view.View{619062 G.ED..... ......I. 0,0-0,0 #10204ef android:id/splashscreen_branding_view} drawable: null size w: 0 h: 0
+12-27 23:14:55.729  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: PAUSED
+12-27 23:14:55.729  6212  6212 V ActivityScenario: Update currentActivityStage to PAUSED, currentActivity=app.windbro.MainActivity@b59870
+12-27 23:14:55.735  1766  2863 W A       : [Download] response code: 400
+12-27 23:14:55.757   402   402 I BpBinder: onLastStrongRef automatically unlinking death recipients:
+12-27 23:14:55.858   840   840 D StatusBarIconController: ignoring old pipeline callbacks, because the new mobile icons are enabled
+12-27 23:14:55.889  5309  6055 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService started execution. cause:9 exec_start_elapsed_seconds: 328 [CONTEXT service_id=218 ]
+12-27 23:14:55.966  6290  6309 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-27 23:14:56.007  5309  6055 I NetworkScheduler.Stats: Task com.google.android.gms/com.google.android.gms.ipa.base.IpaGcmTaskService finished executing. cause:9 result: 1 elapsed_millis: 112 uptime_millis: 112 exec_start_elapsed_seconds: 328 [CONTEXT service_id=218 ]
+12-27 23:14:56.152  5309  5309 D BoundBrokerSvc: onUnbind: Intent { act=com.google.android.gms.nearby.exposurenotification.START dat=chimera-action:/... cmp=com.google.android.gms/.chimera.PersistentApiServiceNoInstantApps }
+12-27 23:14:56.287   525   542 W ziparchive: Unable to open '/data/app/~~X--j-bKpl6P4QBJGU-IEKw==/app.windbro.test-1X4oxHK6pP9mEfLKzBtABA==/base.dm': No such file or directory
+12-27 23:14:56.288   525   542 I ActivityTaskManager: Displayed app.windbro.test/androidx.test.core.app.InstrumentationActivityInvoker$EmptyActivity for user 0: +593ms
+12-27 23:14:56.308   402   402 I BpBinder: onLastStrongRef automatically unlinking death recipients:
+12-27 23:14:56.336  1032  1341 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-27 23:14:56.338  1032  1341 D BtGatt.ScanManager: uid 10131 isForeground true scanMode -1
+12-27 23:14:56.343  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: STOPPED
+12-27 23:14:56.344  6212  6212 V ActivityScenario: Update currentActivityStage to STOPPED, currentActivity=app.windbro.MainActivity@b59870
+12-27 23:14:56.348  1658  1983 I AiAiEcho: Predicting[0]:
+12-27 23:14:56.348  1658  1983 I AiAiEcho: EchoTargets:
+12-27 23:14:56.348  1658  1983 I AiAiEcho: Filtered by AiAi flag check:
+12-27 23:14:56.348  1658  1983 I AiAiEcho: Ranked targets strategy: SORT, count: 0, ranking metadata:
+12-27 23:14:56.426  6212  6212 D LifecycleMonitor: Lifecycle status change: app.windbro.MainActivity@b59870 in: DESTROYED
+12-27 23:14:56.426  6212  6212 V ActivityScenario: Update currentActivityStage to DESTROYED, currentActivity=null
+12-27 23:14:56.432  6212  6212 W WindowOnBackDispatcher: sendCancelIfRunning: isInProgress=falsecallback=android.view.ViewRootImpl$$ExternalSyntheticLambda17@ade658f
+12-27 23:14:56.485   525  1657 W AppSearchIcing: icing-search-engine.cc:283: Error: 5, Message: Document (com.google.android.googlequicksearchbox$OneSearchZeroStateGoogleSuggestions/default, zp) not found.
+12-27 23:14:56.490  6212  6231 D IdlingRegistry: Unregistering idling resources: [androidx.compose.ui.test.EspressoLink@2afaf6c]
+12-27 23:14:56.506  1658  1983 I AiAiEcho: #postPredictionTargets: Sending updates to UISurface home with targets# 0 (types=[])
+12-27 23:14:56.510  1108  2073 D OneSearchSuggestProvider: Created the binder channel successfully for end point service =com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService , mChannel=z1{delegate=s1{logId=9, target=directaddress:///AndroidComponentAddress%5BIntent%20%7B%20act=grpc.io.action.BIND%20cmp=com.google.android.googlequicksearchbox/com.google.android.apps.search.googleapp.search.suggest.plugins.onesearch.server.OneSearchSuggestService%20%7D%5D}} , mOneSearchConnection=X1.T@258f834
+12-27 23:14:56.568   525  2098 W InputManager-JNI: Input channel object 'e3487a3 app.windbro/app.windbro.MainActivity (client)' was disposed without first being removed with the input manager!
+12-27 23:14:56.708   525   905 W system_server: Long monitor contention with owner binder:525_15 (2098) at android.content.res.Configuration com.android.server.wm.ActivityTaskManagerService.getGlobalConfigurationForPid(int)(ActivityTaskManagerService.java:1133) waiters=1 in void com.android.server.wm.Session.setWallpaperZoomOut(android.os.IBinder, float) for 140ms
+12-27 23:14:56.722  6212  6231 I TestRunner: finished: loginFormShowsAndSignsIn(app.windbro.WindBroUiTest)

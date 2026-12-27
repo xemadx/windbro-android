@@ -34,6 +34,8 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFF9FB0C7),
     error = Color(0xFFF87171),
     outline = Color(0xFF2A3A57),
+    primaryContainer = Color(0xFF134E4A),
+    onPrimaryContainer = Color(0xFFCCFBF1),
 )
 
 private val LightColors = lightColorScheme(
@@ -48,6 +50,8 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF4B5E78),
     error = Color(0xFFDC2626),
     outline = Color(0xFFC3D2E6),
+    primaryContainer = Color(0xFFCCFBF1),
+    onPrimaryContainer = Color(0xFF04211C),
 )
 
 @Composable
