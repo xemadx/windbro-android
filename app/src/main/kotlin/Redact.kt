@@ -3,9 +3,9 @@ package app.windbro
 /** Redaction for logs/diagnostics: secrets never reach a log line. */
 object Redact {
     private val patterns = listOf(
-        Regex("(?i)(password|passwd|session_auth_hash|auth_hash|secure_token|2fa_code|authorization|bearer)\s*[:=]\s*\S+"),
-        Regex("(?i)Bearer\s+[A-Za-z0-9._=-]+"),
-        Regex("\b[A-Za-z0-9+/]{40,}={0,2}\b"),
+        Regex("""(?i)(password|passwd|session_auth_hash|auth_hash|secure_token|2fa_code|authorization|bearer)\s*[:=]\s*\S+"""),
+        Regex("""(?i)Bearer\s+[A-Za-z0-9._=-]+"""),
+        Regex("""\b[A-Za-z0-9+/]{40,}={0,2}\b"""),
     )
 
     fun text(input: String): String {

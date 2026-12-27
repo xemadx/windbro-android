@@ -15,7 +15,7 @@ font, real country flags.
 
 - App: **2.0.0-beta.1** (versionCode 20001), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
-  official source at the pinned release tag/commit (prefix `dd41fd8`),
+  official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
   is downloaded. Branch builds may reuse a CI-built cache keyed by
   tag+commit+toolchain with SHA-256 verification on restore; tag

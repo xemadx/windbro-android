@@ -336,6 +336,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         destinationAddress: String?, destinationPort: Int,
     ): ConnectionOwner = unsupported()
     override fun underNetworkExtension(): Boolean = false
+    override fun underAppStore(): Boolean = false
     override fun includeAllNetworks(): Boolean = false
     override fun readWIFIState(): WIFIState? = null
     override fun clearDNSCache() {}
@@ -345,7 +346,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     override fun closeNeighborMonitor(listener: NeighborUpdateListener?) {}
     override fun registerMyInterface(name: String?) {}
     override fun usePlatformShell(): Boolean = false
-    override fun checkPlatformShell(): Boolean = unsupported()
+    override fun checkPlatformShell() { unsupported() }
     override fun openShellSession(
         user: PlatformUser?, command: String?, environ: StringIterator?,
         term: String?, rows: Int, cols: Int,

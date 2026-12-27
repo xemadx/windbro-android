@@ -6,7 +6,7 @@ set -euo pipefail
 
 SING_BOX_TAG="v1.14.11"
 # Short commit of the v1.14.11 release (verified on the release page).
-SING_BOX_COMMIT_PREFIX="dd41fd8"
+SING_BOX_COMMIT_PREFIX="dd41fd809165ededc39f55d8017713cc7a223b30"
 NDK_VERSION="28.0.13004108"
 WORK="${1:-/tmp/sing-box-src}"
 OUT="${2:-$PWD/app/libs/libbox.aar}"
