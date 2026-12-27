@@ -983,7 +983,7 @@ private fun SettingsScreen(
                 ),
             ) { Text(strings.signOut) }
             Text(
-                "WindBro 2.0.0-beta.1 · sing-box 1.14.11",
+                "WindBro 2.0.0-beta.2 · sing-box 1.14.11",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

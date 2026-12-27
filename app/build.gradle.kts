@@ -12,8 +12,8 @@ android {
         applicationId = "app.windbro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20001
-        versionName = "2.0.0-beta.1"
+        versionCode = 20002
+        versionName = "2.0.0-beta.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // arm64 for real phones, x86_64 for the CI emulator.
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -58,6 +58,16 @@ android {
     buildFeatures { compose = true }
     packaging {
         resources { excludes += setOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*") }
+        // Compress native libs in the APK; libbox is large.
+        jniLibs { useLegacyPackaging = true }
+    }
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
     lint {
         abortOnError = true

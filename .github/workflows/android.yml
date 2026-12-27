@@ -93,14 +93,17 @@ jobs:
       - name: APK info and checksums
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/release/app-release.apk dist/WindBro-2.0.0-beta.1.apk
+          ls -lh app/build/outputs/apk/release/
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/WindBro-2.0.0-beta.2-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/WindBro-2.0.0-beta.2-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
-          sha256sum WindBro-2.0.0-beta.1.apk | tee SHA256SUMS
+          sha256sum WindBro-*.apk | tee SHA256SUMS
           ls -lh
           echo "### APK" >> "$GITHUB_STEP_SUMMARY"
-          echo "- WindBro-2.0.0-beta.1.apk $(stat -c%s WindBro-2.0.0-beta.1.apk) bytes" >> "$GITHUB_STEP_SUMMARY"
-          echo "- SHA256 $(cut -d' ' -f1 SHA256SUMS)" >> "$GITHUB_STEP_SUMMARY"
+          for f in WindBro-*.apk; do echo "- $f $(stat -c%s "$f") bytes" >> "$GITHUB_STEP_SUMMARY"; done
+          echo "- SHA256SUMS:" >> "$GITHUB_STEP_SUMMARY"
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
           echo "- libbox: sing-box $SING_BOX_TAG built from source (pinned commit dd41fd809165ededc39f55d8017713cc7a223b30)" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK artifact
@@ -211,11 +214,11 @@ jobs:
         run: |
           ls -R dist evidence || true
           mkdir -p release-assets
-          cp dist/WindBro-2.0.0-beta.1.apk release-assets/
+          cp dist/WindBro-*.apk release-assets/
           cp dist/SHA256SUMS release-assets/
           cp dist/libbox.aar.sha256 release-assets/ || true
           find evidence -name "*.png" -exec cp {} release-assets/ \; || true
-          cd release-assets && ls -lh && sha256sum -c SHA256SUMS
+          (cd release-assets && ls -lh && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "WindBro Android $GITHUB_REF_NAME" \
