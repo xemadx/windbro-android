@@ -12,6 +12,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
@@ -73,7 +74,7 @@ class WindBroUiTest {
         // activity already launched by launch()
         composeRule.onNodeWithTag("username_field").performTextInput(username)
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
-        composeRule.onNodeWithTag("sign_in_button").performClick()
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("connect_button")
@@ -99,7 +100,7 @@ class WindBroUiTest {
         launch()
         composeRule.onNodeWithTag("username_field").performTextInput("captcha")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
-        composeRule.onNodeWithTag("sign_in_button").performClick()
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("captcha_slider_handle")
@@ -109,7 +110,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("captcha_slider_handle").performTouchInput {
             swipeRight(startX = centerX, endX = centerX + 300f, durationMillis = 400)
         }
-        composeRule.onNodeWithTag("captcha_submit").performClick()
+        composeRule.onNodeWithTag("captcha_submit").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("connect_button")
@@ -219,7 +220,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
         // Sign out returns to login and wipes the session.
         composeRule.onNodeWithTag("settings_button").performClick()
-        composeRule.onNodeWithTag("sign_out_button").performClick()
+        composeRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         // Confirm dialog: tap the confirm action (last matching text node).
         val nodes = composeRule.onAllNodes(

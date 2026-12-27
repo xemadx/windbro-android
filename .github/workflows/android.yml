@@ -174,19 +174,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: |
-            adb logcat -c
-            set +e
-            gradle :app:connectedDebugAndroidTest --stacktrace
-            TEST_STATUS=$?
-            set -e
-            mkdir -p screenshots
-            adb pull /sdcard/Android/data/app.windbro/files/screenshots/. screenshots/ || echo "no screenshots pulled"
-            adb logcat -d > logcat.txt || true
-            ls -lh screenshots/ || true
-            if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then echo "CRASH OR ANR FOUND IN LOGCAT"; exit 1; fi
-            echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
-            exit $TEST_STATUS
+          script: bash tools/run_emulator_tests.sh
 
       - name: Upload screenshots and logcat
         if: always()
