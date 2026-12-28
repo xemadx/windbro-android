@@ -787,6 +787,7 @@ private fun ConnectButton(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
+                            .offset(x = (-5).dp, y = (-5).dp)
                             .size(38.dp)
                             .scale(badgeScale)
                             .clip(CircleShape)
