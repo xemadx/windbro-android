@@ -163,7 +163,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         finishLogin(captchaSolution = null, trailX = null, trailY = null)
                     }
                 }
-                .onFailure { e ->
+                .onFailure { throwable ->
+                    val e = throwable as? Exception
+                        ?: ApiException.Network(throwable.message ?: "request failed")
                     _state.update {
                         it.copy(
                             loggingIn = false, error = friendlyError(e),

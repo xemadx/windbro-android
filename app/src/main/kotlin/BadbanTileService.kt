@@ -63,13 +63,15 @@ class BadbanTileService : TileService() {
                     }
                 }
                 updateTile()
-                val pending = goAsync()
+                // TileService has no goAsync (that is BroadcastReceiver);
+                // the work runs in the app process, which SystemUI keeps
+                // bound while the tile is listening, and the epoch guard
+                // makes a second tap (disconnect) win regardless.
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
                         TileConnector.connect(this@BadbanTileService)
                     } finally {
                         updateTile()
-                        pending.finish()
                     }
                 }
             }
