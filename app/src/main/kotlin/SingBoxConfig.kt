@@ -4,10 +4,27 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /** sing-box configuration generation. Security invariants (golden-tested):
+ *  - exactly ONE proxy host per connection (beta.7): the fastest host
+ *    is probed before connecting and then fixed for the whole session,
+ *    so the exit IP can never change mid-connection. The old urltest
+ *    group (1m interval, interrupt_exist_connections=true, inherited
+ *    from the original) could switch hosts every minute, killing
+ *    long-lived connections (Telegram "Connecting…", stalled uploads)
+ *    and changing the public IP under live sessions;
+ *  - performance (beta.7): TUN stack "mixed" (kernel TCP + gVisor UDP,
+ *    sing-box's own default/recommended stack) instead of pure gVisor,
+ *    whose userspace TCP window/CPU cost throttled upload; TUN MTU 1400
+ *    instead of 9000 so inner segments match a typical mobile path
+ *    instead of arriving in ~9 KB bursts that amplify loss/retransmit
+ *    cost under TCP-in-TCP; no sniff rule —
+ *    routing here needs no sniffed domain/protocol (fake-IP already
+ *    carries the domain, final outbound is always the proxy, DNS is
+ *    hijacked by port), so sniff only added per-connection latency.
  *  - no local proxy inbound of any kind (no mixed/socks/http inbound);
- *  - no process_name/package rules — the app itself is inside the TUN,
- *    so TunnelService must only ever report the underlying non-VPN
- *    interface to sing-box (see startDefaultInterfaceMonitor);
+ *  - no process_name/package rules — the app itself is excluded from
+ *    the VPN (addDisallowedApplication) and auto_detect_interface is
+ *    false, exactly like the original client; do not change either,
+ *    that combination is what made the tunnel connect at all;
  *  - public UDP is rejected, DNS is hijacked into fake-IP + DoH-over-proxy;
  *  - private/LAN destinations only bypass when the user explicitly enabled
  *    the LAN setting (default: they go through the tunnel like everything);
@@ -32,35 +49,24 @@ object SingBoxConfig {
         logPath: String,
         cachePath: String,
     ): JSONObject {
-        require(hosts.isNotEmpty()) { "at least one proxy host is required" }
-        require(hosts.size <= 4) { "at most four proxy hosts are allowed" }
+        require(hosts.size == 1) {
+            "exactly one fixed proxy host per connection is required"
+        }
         require(creds.username.isNotEmpty() && creds.password.isNotEmpty()) {
             "proxy credentials are empty"
         }
 
         val outbounds = JSONArray()
-        val members = mutableListOf<String>()
-        hosts.forEachIndexed { i, host ->
+        hosts.forEach { host ->
             val hostname = Validation.validateProxyHostname(host.hostname)
                 ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
             require(isIpv4(host.ipv4)) { "proxy host did not resolve to IPv4" }
-            val tag = if (hosts.size == 1) "proxy" else "ws-${i + 1}"
-            members += tag
             outbounds.put(obj(
-                "type" to "http", "tag" to tag,
+                "type" to "http", "tag" to "proxy",
                 "server" to host.ipv4, "server_port" to 443,
                 "username" to creds.username, "password" to creds.password,
                 "tls" to obj("enabled" to true, "server_name" to hostname),
                 "connect_timeout" to "8s",
-            ))
-        }
-        if (hosts.size > 1) {
-            outbounds.put(obj(
-                "type" to "urltest", "tag" to "proxy",
-                "outbounds" to JSONArray(members),
-                "url" to "https://www.gstatic.com/generate_204",
-                "interval" to "1m", "tolerance" to 150,
-                "interrupt_exist_connections" to true,
             ))
         }
         outbounds.put(obj("type" to "direct", "tag" to "direct"))
@@ -68,8 +74,10 @@ object SingBoxConfig {
         val realDns = hosts.map { parentDomain(it.hostname) }.distinct().sorted()
 
         val rules = JSONArray()
-        rules.put(obj("action" to "sniff"))
-        rules.put(obj("protocol" to "dns", "action" to "hijack-dns"))
+        // No sniff: nothing in routing consumes a sniffed domain or
+        // protocol (fake-IP mapping carries the domain to the proxy,
+        // final is always the proxy), and DNS is hijacked by port.
+        // Sniffing only delayed every new connection.
         rules.put(obj("port" to 53, "action" to "hijack-dns"))
         // Exactly like the original client (which connects on the
         // user's phone): private destinations always go direct.
@@ -103,8 +111,8 @@ object SingBoxConfig {
             "inbounds" to arr(obj(
                 "type" to "tun", "tag" to "tun-in",
                 "address" to arr("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
-                "mtu" to 9000, "auto_route" to true, "strict_route" to true,
-                "stack" to "gvisor",
+                "mtu" to 1400, "auto_route" to true, "strict_route" to true,
+                "stack" to "mixed",
             )),
             "outbounds" to outbounds,
             "route" to obj(

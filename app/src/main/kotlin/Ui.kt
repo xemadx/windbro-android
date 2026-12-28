@@ -433,6 +433,30 @@ private fun MainScreen(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                // Live throughput: one TrafficStats counter read per
+                // second, only while connected and this screen is up.
+                var rates by remember(connection.sinceMs) {
+                    mutableStateOf(SpeedMeter.Rates(null, null))
+                }
+                LaunchedEffect(connection.sinceMs) {
+                    var previous = SpeedMeter.sample()
+                    while (true) {
+                        delay(1000)
+                        val current = SpeedMeter.sample()
+                        rates = SpeedMeter.rates(previous, current)
+                        previous = current
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "↓ ${strings.download}: ${SpeedMeter.format(rates.downBytesPerSec)}" +
+                        "   ↑ ${strings.upload}: ${SpeedMeter.format(rates.upBytesPerSec)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("live_speed")
+                        .semantics { contentDescription = "live speed" },
+                )
             }
             Spacer(Modifier.height(32.dp))
             Card(

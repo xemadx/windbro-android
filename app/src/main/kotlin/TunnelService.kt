@@ -106,6 +106,32 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             require(resolved.isNotEmpty()) { "could not resolve any server for this location" }
 
+            // Pick the fastest host BEFORE the tunnel starts, by a real
+            // CONNECT+TLS probe through each candidate in parallel, then
+            // fix that single host for the whole session. No urltest:
+            // the exit IP cannot change mid-connection, so long-lived
+            // sessions (Telegram) are not dropped into "Connecting…"
+            // and uploads are not killed by a host switch.
+            TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
+            val selection = selectFastestHost(resolved, pending.creds)
+            if (gen != generation) return
+            val chosen = selection?.first
+            val publicIp = selection?.second
+            if (chosen == null || publicIp == null) {
+                val reason = selection?.third ?: "no host answered the probe"
+                store.appendDiagnostic(
+                    "probe failed for ${pending.centerKey}: $reason; not starting tunnel"
+                )
+                shutdown(toDisconnected = false)
+                TunnelBus.force(
+                    ConnectionState.Failed(
+                        pending.centerKey,
+                        "اتصال برقرار نشد؛ بررسی IP ناموفق بود ($reason)",
+                    )
+                )
+                return
+            }
+
             if (server == null) {
                 Libbox.setup(SetupOptions().also {
                     it.basePath = filesDir.path
@@ -115,7 +141,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 server = Libbox.newCommandServer(this, this).also { it.start() }
             }
             val config = SingBoxConfig.build(
-                hosts = resolved,
+                hosts = listOf(chosen),
                 creds = pending.creds,
                 allowLan = pending.allowLan,
                 logPath = store.engineLogFile().absolutePath,
@@ -123,24 +149,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             )
             server!!.startOrReloadService(config.toString(), OverrideOptions())
             if (gen != generation) return
-            TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
-            val probe = probeThroughProxy(resolved, pending.creds)
-            val publicIp = probe.first
-            if (gen != generation) return
-            if (publicIp == null) {
-                store.appendDiagnostic(
-                    "probe failed for ${pending.centerKey}: ${probe.second}; tearing down"
-                )
-                shutdown(toDisconnected = false)
-                TunnelBus.force(
-                    ConnectionState.Failed(
-                        pending.centerKey,
-                        "اتصال برقرار نشد؛ بررسی IP ناموفق بود (${probe.second})",
-                    )
-                )
-                return
-            }
-            store.appendDiagnostic("connected ${pending.centerKey} ip=$publicIp")
+            store.appendDiagnostic(
+                "connected ${pending.centerKey} host=${chosen.hostname} ip=$publicIp"
+            )
             TunnelBus.transition(
                 ConnectionState.Connected(pending.centerKey, publicIp, System.currentTimeMillis())
             )
@@ -155,83 +166,106 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
+    /** One candidate host's probe outcome. */
+    internal data class HostProbe(
+        val host: SingBoxConfig.ResolvedHost,
+        val publicIp: String?,
+        val elapsedMs: Long,
+        val error: String?,
+    )
+
     /**
-     * Public-IP probe through the proxy itself: TLS to the proxy host
-     * (SNI = hostname, like sing-box), HTTP CONNECT to api.ipify.org,
-     * then TLS inside the tunnel and GET /. This proves the exact
-     * outbound path sing-box uses (host, port 443, credentials)
-     * without depending on our own traffic entering the TUN — the
-     * app is excluded from the TUN exactly like the original client.
-     * Returns the public IP (or null) plus a redacted diagnostic.
+     * Probes every candidate host in parallel (real CONNECT+TLS
+     * through the proxy to api.ipify.org — the exact outbound path
+     * sing-box will use) and returns the fastest answering host with
+     * its public IP, so the reported IP is the session's fixed exit
+     * IP. Two rounds at most; null when no host answers.
      */
-    private fun probeThroughProxy(
+    private fun selectFastestHost(
         hosts: List<SingBoxConfig.ResolvedHost>,
         creds: ProxyCreds,
-    ): Pair<String?, String> {
-        var lastError = "no attempt"
+    ): Triple<SingBoxConfig.ResolvedHost?, String?, String>? {
         val auth = android.util.Base64.encodeToString(
             "${creds.username}:${creds.password}".toByteArray(Charsets.UTF_8),
             android.util.Base64.NO_WRAP,
         )
-        repeat(3) { attempt ->
-            for (host in hosts) {
-                val ip = runCatching {
-                    val factory = javax.net.ssl.SSLSocketFactory.getDefault()
-                        as javax.net.ssl.SSLSocketFactory
-                    val raw = java.net.Socket()
-                    raw.connect(java.net.InetSocketAddress(host.ipv4, 443), 6_000)
-                    val ssl = factory.createSocket(raw, host.hostname, 443, true)
-                        as javax.net.ssl.SSLSocket
-                    ssl.soTimeout = 6_000
-                    ssl.startHandshake()
-                    val out = ssl.outputStream
-                    out.write(
-                        ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
-                            "Host: api.ipify.org:443\r\n" +
-                            "Proxy-Authorization: Basic $auth\r\n" +
-                            "Proxy-Connection: keep-alive\r\n\r\n")
-                            .toByteArray(Charsets.US_ASCII)
-                    )
-                    out.flush()
-                    val input = ssl.inputStream
-                    val header = StringBuilder()
-                    var prev = 0
-                    while (header.length < 8192) {
-                        val b = input.read()
-                        if (b < 0) break
-                        header.append(b.toChar())
-                        if (prev == '\r'.code && header.endsWith("\n\r\n")) break
-                        prev = b
-                    }
-                    val statusLine = header.lineSequence().firstOrNull() ?: ""
-                    if (!statusLine.contains(" 200")) {
-                        lastError = "${host.hostname} CONNECT $statusLine"
-                        ssl.close()
-                        return@runCatching null
-                    }
-                    val inner = factory.createSocket(ssl, "api.ipify.org", 443, true)
-                        as javax.net.ssl.SSLSocket
-                    inner.soTimeout = 6_000
-                    inner.startHandshake()
-                    inner.outputStream.write(
-                        ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
-                            "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
-                            .toByteArray(Charsets.US_ASCII)
-                    )
-                    inner.outputStream.flush()
-                    val body = inner.inputStream.bufferedReader().use { it.readText() }
-                        .take(4096)
-                    inner.close()
-                    parseProbeIp(body.substringAfter("\r\n\r\n", body))
-                }.onFailure { e ->
-                    lastError = "${host.hostname} ${e.javaClass.simpleName}: " +
-                        Redact.text(e.message ?: "").take(120)
-                }.getOrNull()
-                if (ip != null) return ip to "ok via ${host.hostname}"
+        var lastError = "no attempt"
+        repeat(2) { attempt ->
+            val pool = Executors.newFixedThreadPool(hosts.size.coerceAtLeast(1))
+            try {
+                val futures = hosts.map { host -> pool.submit<HostProbe> { probeOne(host, auth) } }
+                val probes = futures.mapNotNull { future ->
+                    runCatching { future.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+                        .getOrNull()
+                }
+                probes.firstOrNull { it.error != null }?.let { lastError = it.error!! }
+                val best = chooseFastest(probes)
+                if (best != null) return Triple(best.host, best.publicIp, "ok via ${best.host.hostname}")
+            } finally {
+                pool.shutdownNow()
             }
-            if (attempt < 2) Thread.sleep(1_500)
+            if (attempt == 0) Thread.sleep(1_500)
         }
-        return null to lastError
+        return Triple(null, null, lastError)
+    }
+
+    private fun probeOne(host: SingBoxConfig.ResolvedHost, auth: String): HostProbe {
+        val startedNs = System.nanoTime()
+        fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
+        return runCatching {
+            val factory = javax.net.ssl.SSLSocketFactory.getDefault()
+                as javax.net.ssl.SSLSocketFactory
+            val raw = java.net.Socket()
+            raw.connect(java.net.InetSocketAddress(host.ipv4, 443), 5_000)
+            val ssl = factory.createSocket(raw, host.hostname, 443, true)
+                as javax.net.ssl.SSLSocket
+            ssl.soTimeout = 5_000
+            ssl.startHandshake()
+            val out = ssl.outputStream
+            out.write(
+                ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
+                    "Host: api.ipify.org:443\r\n" +
+                    "Proxy-Authorization: Basic $auth\r\n" +
+                    "Proxy-Connection: keep-alive\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            out.flush()
+            val input = ssl.inputStream
+            val header = StringBuilder()
+            var prev = 0
+            while (header.length < 8192) {
+                val b = input.read()
+                if (b < 0) break
+                header.append(b.toChar())
+                if (prev == '\r'.code && header.endsWith("\n\r\n")) break
+                prev = b
+            }
+            val statusLine = header.lineSequence().firstOrNull() ?: ""
+            if (!statusLine.contains(" 200")) {
+                ssl.close()
+                return HostProbe(host, null, elapsedMs(), "${host.hostname} CONNECT $statusLine")
+            }
+            val inner = factory.createSocket(ssl, "api.ipify.org", 443, true)
+                as javax.net.ssl.SSLSocket
+            inner.soTimeout = 5_000
+            inner.startHandshake()
+            inner.outputStream.write(
+                ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
+                    "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            inner.outputStream.flush()
+            val body = inner.inputStream.bufferedReader().use { it.readText() }.take(4096)
+            inner.close()
+            val ip = parseProbeIp(body.substringAfter("\r\n\r\n", body))
+            HostProbe(host, ip, elapsedMs(), if (ip == null) "${host.hostname} bad probe body" else null)
+        }.getOrElse { e ->
+            HostProbe(
+                host, null, elapsedMs(),
+                "${host.hostname} ${e.javaClass.simpleName}: " +
+                    Redact.text(e.message ?: "").take(120),
+            )
+        }
     }
 
     private fun shutdown(toDisconnected: Boolean) {
@@ -456,6 +490,10 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         const val ACTION_STOP = "app.windbro.STOP"
         private const val CHANNEL_ID = "vpn"
         private const val NOTIFICATION_ID = 1
+
+        /** Fastest successful probe; failures never win. Unit-tested. */
+        internal fun chooseFastest(probes: List<HostProbe>): HostProbe? =
+            probes.filter { it.publicIp != null }.minByOrNull { it.elapsedMs }
 
         internal fun parseProbeIp(body: String): String? {
             val candidate = body.lineSequence()

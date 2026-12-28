@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.6** (versionCode 20006), branch `compose-redesign`
+- App: **2.0.0-beta.7** (versionCode 20007), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -36,14 +36,31 @@ font, real country flags.
 - API domains are hardcoded (`api.`/`assets.` on windscribe.com and
   totallyacdn.com), redirects refused, responses capped at 2 MiB,
   strict parsing, captcha images/solutions bounds-checked.
-- The app itself is **not** excluded from the tunnel: API/ping traffic
-  goes through the VPN (libbox protects its own sockets). "Connected"
-  is only shown after a real HTTPS public-IP probe through the tunnel
-  succeeds; otherwise the tunnel is torn down and the state is Failed.
+- The app itself is excluded from the tunnel
+  (`addDisallowedApplication`, `auto_detect_interface=false`, exactly
+  like the original client — that is what made it connect). Before
+  connecting, every candidate host is probed in parallel with a real
+  CONNECT+TLS request through the proxy; the fastest host is then
+  fixed for the whole session (no urltest group), so the exit IP
+  cannot change mid-connection and long-lived sessions (Telegram,
+  uploads) are never interrupted by a host switch. "Connected" is
+  only shown after that probe returns a public IP.
+- Performance (beta.7): TUN stack `mixed` (kernel TCP + gVisor UDP,
+  sing-box's recommended stack) instead of pure gVisor, TUN MTU 1400
+  instead of 9000, no sniff rule (routing needs no sniffed metadata),
+  and a live download/upload rate on the connected screen sampled
+  once a second from `TrafficStats` for the app's own UID (libbox
+  runs in-process, so that UID carries all tunneled bytes).
+- Connection path: apps → sing-box TUN (this app) → HTTPS proxy
+  (HTTP CONNECT over TLS, port 443) on a Windscribe server directly →
+  internet. There is no intermediate server of ours. Each app TCP
+  connection becomes its own TLS+CONNECT connection to the Windscribe
+  proxy (TCP-in-TCP), which is inherently slower and more loss-
+  sensitive than a UDP-based VPN protocol — that ceiling is the
+  proxy protocol's, not the config's.
 - No local proxy inbound, no process/package bypass rules, public UDP
   rejected, DNS hijacked to fake-IP + DoH-over-proxy, IPv6 routed.
-  Private/LAN destinations only bypass with the explicit LAN setting
-  (default off).
+  Private/LAN destinations go direct, exactly like the original.
 - Session hash only, AES-GCM with an Android Keystore key. Password and
   2FA are never stored or logged. Logs/diagnostics are redacted.
   Sign-out deletes the server session and wipes local session, logs and

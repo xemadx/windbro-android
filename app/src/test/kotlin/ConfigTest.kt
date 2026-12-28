@@ -13,7 +13,7 @@ class ConfigTest {
 
     @Test fun goldenConfigInvariants() {
         val config = SingBoxConfig.build(
-            listOf(host("ams-001.windscribe.com"), host("ams-002.windscribe.com")),
+            listOf(host("ams-001.windscribe.com")),
             creds, allowLan = false,
             logPath = "/data/engine.log", cachePath = "/data/cache.db",
         )
@@ -27,7 +27,25 @@ class ConfigTest {
         // into our own TUN (real-phone probe failures on beta.4).
         assertFalse(config.getJSONObject("route").getBoolean("auto_detect_interface"))
         assertEquals(1, config.getJSONArray("inbounds").length())
-        assertEquals("tun", config.getJSONArray("inbounds").getJSONObject(0).getString("type"))
+        val tun = config.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("tun", tun.getString("type"))
+        // beta.7 performance: kernel TCP via mixed stack, mobile-sized
+        // MTU (was gvisor + 9000, which throttled upload).
+        assertEquals("mixed", tun.getString("stack"))
+        assertEquals(1400, tun.getInt("mtu"))
+        // No urltest group at all: one fixed host per connection, so
+        // the exit IP cannot change mid-session and live connections
+        // (Telegram, uploads) are never interrupted by a host switch.
+        assertFalse(text.contains("urltest"))
+        assertFalse(text.contains("interrupt_exist_connections"))
+        val proxyOutbounds = config.getJSONArray("outbounds").let { outbounds ->
+            (0 until outbounds.length()).map { outbounds.getJSONObject(it) }
+                .filter { it.getString("type") == "http" }
+        }
+        assertEquals(1, proxyOutbounds.size)
+        assertEquals(443, proxyOutbounds[0].getInt("server_port"))
+        // No sniff rule: routing consumes no sniffed metadata.
+        assertFalse(text.contains("\"action\":\"sniff\""))
         assertTrue(text.contains("hijack-dns"))
         assertTrue(text.contains("fakeip"))
         assertTrue(text.contains("\"network\":\"udp\""))
@@ -39,6 +57,15 @@ class ConfigTest {
                 listOf(host("ams-001.windscribe.com")), creds, allowLan, "/l", "/c"
             ).toString()
             assertTrue(text.contains("ip_is_private"))
+        }
+    }
+
+    @Test fun multipleHostsRejectedFixedIpPerConnection() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                listOf(host("ams-001.windscribe.com"), host("ams-002.windscribe.com")),
+                creds, false, "/l", "/c",
+            )
         }
     }
 
