@@ -22,8 +22,7 @@ class ConfigTest {
         assertFalse(text.contains("package_name"))
         assertFalse(text.contains("\"type\":\"mixed\""))
         assertFalse(text.contains("20808"))
-        assertFalse(text.contains("ip_is_private"))
-        assertEquals("proxy", config.getJSONObject("route").getString("final"))
+                assertEquals("proxy", config.getJSONObject("route").getString("final"))
         // Original client value; true can loop the proxy outbound
         // into our own TUN (real-phone probe failures on beta.4).
         assertFalse(config.getJSONObject("route").getBoolean("auto_detect_interface"))
@@ -34,15 +33,13 @@ class ConfigTest {
         assertTrue(text.contains("\"network\":\"udp\""))
     }
 
-    @Test fun lanRuleOnlyWhenEnabled() {
-        val on = SingBoxConfig.build(
-            listOf(host("ams-001.windscribe.com")), creds, true, "/l", "/c"
-        ).toString()
-        val off = SingBoxConfig.build(
-            listOf(host("ams-001.windscribe.com")), creds, false, "/l", "/c"
-        ).toString()
-        assertTrue(on.contains("ip_is_private"))
-        assertFalse(off.contains("ip_is_private"))
+    @Test fun privateDirectAlwaysLikeOriginal() {
+        for (allowLan in listOf(true, false)) {
+            val text = SingBoxConfig.build(
+                listOf(host("ams-001.windscribe.com")), creds, allowLan, "/l", "/c"
+            ).toString()
+            assertTrue(text.contains("ip_is_private"))
+        }
     }
 
     @Test fun hostileHostnameRejectedAtConfigTime() {

@@ -71,11 +71,13 @@ object SingBoxConfig {
         rules.put(obj("action" to "sniff"))
         rules.put(obj("protocol" to "dns", "action" to "hijack-dns"))
         rules.put(obj("port" to 53, "action" to "hijack-dns"))
-        if (allowLan) {
-            rules.put(obj(
-                "ip_is_private" to true, "action" to "route", "outbound" to "direct"
-            ))
-        }
+        // Exactly like the original client (which connects on the
+        // user's phone): private destinations always go direct.
+        // allowLan is kept in the API for compatibility; the original
+        // behaviour is unconditional.
+        rules.put(obj(
+            "ip_is_private" to true, "action" to "route", "outbound" to "direct"
+        ))
         rules.put(obj("network" to "udp", "action" to "reject"))
 
         return obj(

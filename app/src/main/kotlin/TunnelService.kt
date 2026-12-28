@@ -43,13 +43,13 @@ import java.util.concurrent.Executors
 
 /** VpnService + sing-box libbox TUN.
  *
- *  Unlike the old build, this app is NOT excluded from the tunnel: API and
- *  ping traffic go through the VPN like everything else (libbox protects
- *  its own outbound sockets via [autoDetectInterfaceControl]). That also
- *  makes the post-connect public-IP probe meaningful: "Connected" is only
- *  reported after a real HTTPS probe through the tunnel returns a public
- *  IP. If the probe fails, the tunnel is torn down and the state is
- *  Failed — never a false-positive Connected. */
+ *  Connection semantics match the original client, which connects on
+ *  the user's phone: this app is excluded from the TUN
+ *  (addDisallowedApplication), auto_detect_interface is false, and
+ *  outbound sockets are protected via [autoDetectInterfaceControl].
+ *  "Connected" is only reported after a real CONNECT+TLS probe
+ *  through the proxy returns a public IP; if it fails the tunnel is
+ *  torn down and the state is Failed with the underlying reason. */
 class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private var server: CommandServer? = null
@@ -124,7 +124,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             server!!.startOrReloadService(config.toString(), OverrideOptions())
             if (gen != generation) return
             TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
-            val probe = probePublicIp()
+            val probe = probeThroughProxy(resolved, pending.creds)
             val publicIp = probe.first
             if (gen != generation) return
             if (publicIp == null) {
@@ -156,44 +156,80 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     /**
-     * HTTPS probe through the tunnel. Retries while routes settle.
-     * Returns the public IP (or null) plus a redacted diagnostic of
-     * the last failure, so a failure is explainable instead of a
-     * bare "probe failed".
+     * Public-IP probe through the proxy itself: TLS to the proxy host
+     * (SNI = hostname, like sing-box), HTTP CONNECT to api.ipify.org,
+     * then TLS inside the tunnel and GET /. This proves the exact
+     * outbound path sing-box uses (host, port 443, credentials)
+     * without depending on our own traffic entering the TUN — the
+     * app is excluded from the TUN exactly like the original client.
+     * Returns the public IP (or null) plus a redacted diagnostic.
      */
-    private fun probePublicIp(attempts: Int = 10): Pair<String?, String> {
+    private fun probeThroughProxy(
+        hosts: List<SingBoxConfig.ResolvedHost>,
+        creds: ProxyCreds,
+    ): Pair<String?, String> {
         var lastError = "no attempt"
-        val endpoints = listOf(
-            "https://api.ipify.org",
-            "https://icanhazip.com",
-            "https://1.1.1.1/cdn-cgi/trace",
+        val auth = android.util.Base64.encodeToString(
+            "${creds.username}:${creds.password}".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP,
         )
-        repeat(attempts) { attempt ->
-            for (endpoint in endpoints) {
+        repeat(3) { attempt ->
+            for (host in hosts) {
                 val ip = runCatching {
-                    val conn = URL(endpoint).openConnection() as HttpURLConnection
-                    try {
-                        conn.instanceFollowRedirects = false
-                        conn.connectTimeout = 4_000
-                        conn.readTimeout = 4_000
-                        conn.setRequestProperty("User-Agent", "WindBro/2.0")
-                        if (conn.responseCode != 200) {
-                            lastError = "${URL(endpoint).host} HTTP ${conn.responseCode}"
-                            return@runCatching null
-                        }
-                        val body = conn.inputStream.bufferedReader().use { it.readText() }
-                            .take(4096)
-                        parseProbeIp(body)
-                    } finally {
-                        conn.disconnect()
+                    val factory = javax.net.ssl.SSLSocketFactory.getDefault()
+                        as javax.net.ssl.SSLSocketFactory
+                    val raw = java.net.Socket()
+                    raw.connect(java.net.InetSocketAddress(host.ipv4, 443), 6_000)
+                    val ssl = factory.createSocket(raw, host.hostname, 443, true)
+                        as javax.net.ssl.SSLSocket
+                    ssl.soTimeout = 6_000
+                    ssl.startHandshake()
+                    val out = ssl.outputStream
+                    out.write(
+                        ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
+                            "Host: api.ipify.org:443\r\n" +
+                            "Proxy-Authorization: Basic $auth\r\n" +
+                            "Proxy-Connection: keep-alive\r\n\r\n")
+                            .toByteArray(Charsets.US_ASCII)
+                    )
+                    out.flush()
+                    val input = ssl.inputStream
+                    val header = StringBuilder()
+                    var prev = 0
+                    while (header.length < 8192) {
+                        val b = input.read()
+                        if (b < 0) break
+                        header.append(b.toChar())
+                        if (prev == '\r'.code && header.endsWith("\n\r\n")) break
+                        prev = b
                     }
+                    val statusLine = header.lineSequence().firstOrNull() ?: ""
+                    if (!statusLine.contains(" 200")) {
+                        lastError = "${host.hostname} CONNECT $statusLine"
+                        ssl.close()
+                        return@runCatching null
+                    }
+                    val inner = factory.createSocket(ssl, "api.ipify.org", 443, true)
+                        as javax.net.ssl.SSLSocket
+                    inner.soTimeout = 6_000
+                    inner.startHandshake()
+                    inner.outputStream.write(
+                        ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
+                            "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
+                            .toByteArray(Charsets.US_ASCII)
+                    )
+                    inner.outputStream.flush()
+                    val body = inner.inputStream.bufferedReader().use { it.readText() }
+                        .take(4096)
+                    inner.close()
+                    parseProbeIp(body.substringAfter("\r\n\r\n", body))
                 }.onFailure { e ->
-                    lastError = "${URL(endpoint).host} ${e.javaClass.simpleName}: " +
+                    lastError = "${host.hostname} ${e.javaClass.simpleName}: " +
                         Redact.text(e.message ?: "").take(120)
                 }.getOrNull()
-                if (ip != null) return ip to "ok"
+                if (ip != null) return ip to "ok via ${host.hostname}"
             }
-            if (attempt < attempts - 1) Thread.sleep(1_500)
+            if (attempt < 2) Thread.sleep(1_500)
         }
         return null to lastError
     }
@@ -279,8 +315,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         while (dns.hasNext()) builder.addDnsServer(dns.next())
         builder.addRoute("0.0.0.0", 0).addRoute("::", 0)
         builder.setBlocking(false)
-        // Deliberately no addDisallowedApplication(packageName): our own
-        // traffic goes through the tunnel too.
+        // Exactly like the original client, which connects on the
+        // user's phone: our own app is excluded from the TUN, so API
+        // calls and the proxy connection itself can never loop into
+        // the tunnel. The public-IP probe therefore goes *through
+        // the proxy* explicitly (CONNECT + TLS), not through the TUN.
+        builder.addDisallowedApplication(packageName)
         runCatching { tun?.close() }
         tun = builder.establish() ?: error("VPN permission missing")
         return tun!!.fd

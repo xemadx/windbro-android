@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.5** (versionCode 20005), branch `compose-redesign`
+- App: **2.0.0-beta.6** (versionCode 20006), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
