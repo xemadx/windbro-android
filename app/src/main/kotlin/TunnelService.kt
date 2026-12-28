@@ -57,10 +57,15 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var generation = 0
+    @Volatile private var probePool: java.util.concurrent.ExecutorService? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                // Invalidate any in-flight connect and interrupt host
+                // probing immediately, not after the worker queue drains.
+                generation++
+                probePool?.shutdownNow()
                 worker.execute { shutdown(toDisconnected = true) }
                 return START_NOT_STICKY
             }
@@ -192,6 +197,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         var lastError = "no attempt"
         repeat(2) { attempt ->
             val pool = Executors.newFixedThreadPool(hosts.size.coerceAtLeast(1))
+            probePool = pool
             try {
                 val futures = hosts.map { host -> pool.submit<HostProbe> { probeOne(host, auth) } }
                 val probes = futures.mapNotNull { future ->
@@ -203,6 +209,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (best != null) return Triple(best.host, best.publicIp, "ok via ${best.host.hostname}")
             } finally {
                 pool.shutdownNow()
+                if (probePool === pool) probePool = null
             }
             if (attempt == 0) Thread.sleep(1_500)
         }

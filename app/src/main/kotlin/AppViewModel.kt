@@ -226,9 +226,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         ) return false
         if (needsPermission) return true
         if (!actionInFlight.compareAndSet(false, true)) return false
+        // Instant touch feedback: show Connecting/spinner in the same
+        // frame as the tap, BEFORE the (network) credential fetch.
+        // Previously the UI only reacted after credentials arrived,
+        // which felt like the button ignored the touch.
+        if (!TunnelBus.transition(ConnectionState.Connecting(center.key))) {
+            TunnelBus.force(ConnectionState.Connecting(center.key))
+        }
         viewModelScope.launch {
             try {
                 val creds = repository.getCredentials(session.authHash)
+                // User may have tapped disconnect while credentials
+                // were loading; never start a tunnel they cancelled.
+                val current = connection.value
+                if (current !is ConnectionState.Connecting &&
+                    current !is ConnectionState.Probing
+                ) return@launch
                 tunnel.connect(center, creds, state.allowLan)
                 val recent = (listOf(center.key) + state.recent).distinct().take(8)
                 store.recent = recent
@@ -245,6 +258,18 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnect() {
         val conn = connection.value
         if (conn is ConnectionState.Disconnected || conn is ConnectionState.Disconnecting) return
+        // Instant feedback in the tap's own frame; the service tears
+        // the tunnel down asynchronously behind this state.
+        val key = when (conn) {
+            is ConnectionState.Connected -> conn.centerKey
+            is ConnectionState.Connecting -> conn.centerKey
+            is ConnectionState.Probing -> conn.centerKey
+            is ConnectionState.Failed -> conn.centerKey
+            else -> null
+        }
+        if (!TunnelBus.transition(ConnectionState.Disconnecting(key))) {
+            TunnelBus.force(ConnectionState.Disconnecting(key))
+        }
         tunnel.disconnect()
     }
 

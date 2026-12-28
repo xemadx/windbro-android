@@ -1,8 +1,14 @@
 package app.windbro
 
 import android.content.Intent
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.ui.draw.shadow
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -396,13 +402,28 @@ private fun MainScreen(
                     Chip(if (session.isPremium) strings.premium else strings.free)
                 }
             }
-            Spacer(Modifier.height(28.dp))
-            ConnectButton(connection, strings, onConnectToggle)
             Spacer(Modifier.height(20.dp))
+            ConnectButton(connection, strings, onConnectToggle)
+            Spacer(Modifier.height(18.dp))
             Text(
                 statusText(strings, connection),
                 style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.testTag("connection_status").semantics { contentDescription = "connection status" },
+                color = when (connection) {
+                    is ConnectionState.Connected -> Color(0xFF14B8A6)
+                    is ConnectionState.Failed -> MaterialTheme.colorScheme.error
+                    else -> MaterialTheme.colorScheme.onSurface
+                },
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .border(
+                        1.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                        RoundedCornerShape(999.dp),
+                    )
+                    .padding(horizontal = 22.dp, vertical = 7.dp)
+                    .testTag("connection_status")
+                    .semantics { contentDescription = "connection status" },
             )
             val detail = when (connection) {
                 is ConnectionState.Connected -> "${strings.publicIp}: ${connection.publicIp}"
@@ -428,11 +449,6 @@ private fun MainScreen(
                     }
                 }
                 val elapsed = ((now - connection.sinceMs) / 1000).coerceAtLeast(0)
-                Text(
-                    "%02d:%02d:%02d".format(elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 // Live throughput: one TrafficStats counter read per
                 // second, only while connected and this screen is up.
                 var rates by remember(connection.sinceMs) {
@@ -447,27 +463,79 @@ private fun MainScreen(
                         previous = current
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "↓ ${strings.download}: ${SpeedMeter.format(rates.downBytesPerSec)}" +
-                        "   ↑ ${strings.upload}: ${SpeedMeter.format(rates.upBytesPerSec)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("live_speed")
-                        .semantics { contentDescription = "live speed" },
-                )
+                Spacer(Modifier.height(16.dp))
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(
+                            horizontal = 18.dp, vertical = 16.dp
+                        ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "↓ ${SpeedMeter.format(rates.downBytesPerSec)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF14B8A6),
+                            )
+                            Text(
+                                strings.download,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.testTag("live_speed")
+                                .semantics { contentDescription = "live speed" },
+                        ) {
+                            Text(
+                                "%02d:%02d:%02d".format(
+                                    elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60
+                                ),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                connection.publicIp,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                "↑ ${SpeedMeter.format(rates.upBytesPerSec)}",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF38BDF8),
+                            )
+                            Text(
+                                strings.upload,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
             }
-            Spacer(Modifier.height(32.dp))
+            Spacer(Modifier.height(18.dp))
             Card(
                 modifier = Modifier.fillMaxWidth()
                     .clickable { onNavigate(Screen.SERVERS) }
                     .testTag("selected_server_card").semantics { contentDescription = "selected server card" },
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -547,57 +615,130 @@ private fun ConnectButton(
     val busy = connection is ConnectionState.Connecting ||
         connection is ConnectionState.Probing ||
         connection is ConnectionState.Disconnecting
+    val context = LocalContext.current
+    // Respect the system animator scale (reduced motion): no pulse,
+    // no flash, icons simply swap.
+    val reducedMotion = remember {
+        android.provider.Settings.Global.getFloat(
+            context.contentResolver,
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
+        ) == 0f
+    }
+    // One-shot ✓ (green) / ✕ (red) flash on connect/disconnect.
+    var flash by remember { mutableStateOf<Boolean?>(null) } // true=check
+    var previous by remember { mutableStateOf<ConnectionState>(connection) }
+    LaunchedEffect(connection) {
+        val was = previous
+        previous = connection
+        val show: Boolean? = when {
+            connection is ConnectionState.Connected &&
+                was !is ConnectionState.Connected -> true
+            connection is ConnectionState.Disconnected &&
+                (was is ConnectionState.Connected ||
+                    was is ConnectionState.Disconnecting) -> false
+            else -> null
+        }
+        if (show != null) {
+            flash = show
+            delay(if (reducedMotion) 350 else 1_400)
+            if (flash == show) flash = null
+        }
+    }
+    val flashColor = when (flash) {
+        true -> Color(0xFF22C55E)
+        false -> Color(0xFFEF4444)
+        null -> null
+    }
     val ringColor by animateColorAsState(
-        targetValue = when {
+        targetValue = flashColor ?: when {
             connected -> Color(0xFF2DD4BF)
             busy -> Color(0xFF38BDF8)
             connection is ConnectionState.Failed -> MaterialTheme.colorScheme.error
             else -> MaterialTheme.colorScheme.outline
         },
-        animationSpec = tween(350),
+        animationSpec = tween(if (reducedMotion) 0 else 300),
         label = "ring",
     )
     val pulse = rememberInfiniteTransition(label = "pulse")
     val pulseScale by pulse.animateFloat(
         initialValue = 1f,
-        targetValue = if (busy) 1.07f else 1.02f,
+        targetValue = if (busy && !reducedMotion) 1.08f else 1.02f,
         animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
         label = "pulseScale",
     )
+    // Instant pressed feedback in the tap's own frame.
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        label = "pressScale",
+    )
+    val flashScale by animateFloatAsState(
+        targetValue = if (flash != null) 1f else 0.6f,
+        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+        label = "flashScale",
+    )
     Box(contentAlignment = Alignment.Center) {
+        // Outer halo: flashes green on connect, red on disconnect.
         Box(
             modifier = Modifier
-                .size(196.dp)
-                .scale(pulseScale)
+                .size(216.dp)
+                .scale(if (reducedMotion) 1f else pulseScale)
                 .clip(CircleShape)
-                .background(ringColor.copy(alpha = 0.14f)),
+                .background(ringColor.copy(alpha = if (flash != null) 0.30f else 0.13f)),
         )
         Box(
             modifier = Modifier
-                .size(168.dp)
+                .size(188.dp)
+                .clip(CircleShape)
+                .background(ringColor.copy(alpha = 0.10f))
+                .border(1.5.dp, ringColor.copy(alpha = 0.45f), CircleShape),
+        )
+        Box(
+            modifier = Modifier
+                .size(164.dp)
+                .scale(pressScale)
+                .shadow(18.dp, CircleShape, clip = false)
                 .clip(CircleShape)
                 .background(
-                    Brush.linearGradient(
-                        if (connected || busy) listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
-                        else listOf(
-                            MaterialTheme.colorScheme.surfaceVariant,
-                            MaterialTheme.colorScheme.surface,
+                    when {
+                        flash == true -> Brush.linearGradient(
+                            listOf(Color(0xFF22C55E), Color(0xFF16A34A))
                         )
-                    )
+                        flash == false -> Brush.linearGradient(
+                            listOf(Color(0xFFEF4444), Color(0xFFDC2626))
+                        )
+                        connected || busy -> Brush.linearGradient(
+                            listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
+                        )
+                        else -> Brush.linearGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.surface,
+                                MaterialTheme.colorScheme.surfaceVariant,
+                            )
+                        )
+                    }
                 )
                 .border(2.dp, ringColor, CircleShape)
-                .clickable { onToggle() }
+                .clickable(interactionSource = interaction, indication = null) { onToggle() }
                 .testTag("connect_button").semantics { contentDescription = "connect button" },
             contentAlignment = Alignment.Center,
         ) {
-            if (busy) {
-                CircularProgressIndicator(
+            when {
+                flash != null -> Icon(
+                    if (flash == true) Icons.Filled.Check else Icons.Filled.Close,
+                    contentDescription = if (flash == true) "connected check" else "disconnected cross",
+                    modifier = Modifier.size(76.dp).scale(flashScale)
+                        .testTag(if (flash == true) "connected_check" else "disconnected_cross"),
+                    tint = Color.White,
+                )
+                busy -> CircularProgressIndicator(
                     modifier = Modifier.size(56.dp),
                     color = Color(0xFF04211C),
                     strokeWidth = 4.dp,
                 )
-            } else {
-                Icon(
+                else -> Icon(
                     Icons.Filled.PowerSettingsNew,
                     contentDescription = statusText(strings, connection),
                     modifier = Modifier.size(64.dp),
