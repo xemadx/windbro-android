@@ -24,6 +24,9 @@ class ConfigTest {
         assertFalse(text.contains("20808"))
         assertFalse(text.contains("ip_is_private"))
         assertEquals("proxy", config.getJSONObject("route").getString("final"))
+        // Original client value; true can loop the proxy outbound
+        // into our own TUN (real-phone probe failures on beta.4).
+        assertFalse(config.getJSONObject("route").getBoolean("auto_detect_interface"))
         assertEquals(1, config.getJSONArray("inbounds").length())
         assertEquals("tun", config.getJSONArray("inbounds").getJSONObject(0).getString("type"))
         assertTrue(text.contains("hijack-dns"))

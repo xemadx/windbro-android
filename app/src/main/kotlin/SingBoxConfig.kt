@@ -5,8 +5,9 @@ import org.json.JSONObject
 
 /** sing-box configuration generation. Security invariants (golden-tested):
  *  - no local proxy inbound of any kind (no mixed/socks/http inbound);
- *  - no process_name/package rules — on Android the app itself is excluded
- *    from the TUN by VpnService.Builder, everything else goes through;
+ *  - no process_name/package rules — the app itself is inside the TUN,
+ *    so TunnelService must only ever report the underlying non-VPN
+ *    interface to sing-box (see startDefaultInterfaceMonitor);
  *  - public UDP is rejected, DNS is hijacked into fake-IP + DoH-over-proxy;
  *  - private/LAN destinations only bypass when the user explicitly enabled
  *    the LAN setting (default: they go through the tunnel like everything);
@@ -107,7 +108,12 @@ object SingBoxConfig {
             "route" to obj(
                 "rules" to rules,
                 "final" to "proxy",
-                "auto_detect_interface" to true,
+                // Match the original client: false. With true (and the app
+                // inside its own TUN) sing-box can bind its proxy
+                // outbound to the TUN interface itself and blackhole
+                // the connection. Outbound sockets are protected via
+                // PlatformInterface.autoDetectInterfaceControl instead.
+                "auto_detect_interface" to false,
                 "default_domain_resolver" to "dns-remote",
             ),
             "experimental" to obj(

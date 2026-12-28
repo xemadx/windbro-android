@@ -10,6 +10,8 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -122,15 +124,18 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             server!!.startOrReloadService(config.toString(), OverrideOptions())
             if (gen != generation) return
             TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
-            val publicIp = probePublicIp()
+            val probe = probePublicIp()
+            val publicIp = probe.first
             if (gen != generation) return
             if (publicIp == null) {
-                store.appendDiagnostic("probe failed for ${pending.centerKey}; tearing down")
+                store.appendDiagnostic(
+                    "probe failed for ${pending.centerKey}: ${probe.second}; tearing down"
+                )
                 shutdown(toDisconnected = false)
                 TunnelBus.force(
                     ConnectionState.Failed(
                         pending.centerKey,
-                        "tunnel started but the public-IP probe failed",
+                        "اتصال برقرار نشد؛ بررسی IP ناموفق بود (${probe.second})",
                     )
                 )
                 return
@@ -150,8 +155,14 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    /** HTTPS probe through the tunnel. Retries while routes settle. */
-    private fun probePublicIp(attempts: Int = 10): String? {
+    /**
+     * HTTPS probe through the tunnel. Retries while routes settle.
+     * Returns the public IP (or null) plus a redacted diagnostic of
+     * the last failure, so a failure is explainable instead of a
+     * bare "probe failed".
+     */
+    private fun probePublicIp(attempts: Int = 10): Pair<String?, String> {
+        var lastError = "no attempt"
         val endpoints = listOf(
             "https://api.ipify.org",
             "https://icanhazip.com",
@@ -166,19 +177,25 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                         conn.connectTimeout = 4_000
                         conn.readTimeout = 4_000
                         conn.setRequestProperty("User-Agent", "WindBro/2.0")
-                        if (conn.responseCode != 200) return@runCatching null
+                        if (conn.responseCode != 200) {
+                            lastError = "${URL(endpoint).host} HTTP ${conn.responseCode}"
+                            return@runCatching null
+                        }
                         val body = conn.inputStream.bufferedReader().use { it.readText() }
                             .take(4096)
                         parseProbeIp(body)
                     } finally {
                         conn.disconnect()
                     }
+                }.onFailure { e ->
+                    lastError = "${URL(endpoint).host} ${e.javaClass.simpleName}: " +
+                        Redact.text(e.message ?: "").take(120)
                 }.getOrNull()
-                if (ip != null) return ip
+                if (ip != null) return ip to "ok"
             }
             if (attempt < attempts - 1) Thread.sleep(1_500)
         }
-        return null
+        return null to lastError
     }
 
     private fun shutdown(toDisconnected: Boolean) {
@@ -276,20 +293,40 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
+        // CRITICAL (beta.4 real-phone bug): this app is inside its own
+        // TUN, so the *default* network is the VPN itself. Reporting
+        // that interface to sing-box makes its proxy outbound dial
+        // through the TUN — a loop that blackholes every connection
+        // (probe failed on every server). The original client avoided
+        // this by excluding itself from the VPN. We instead monitor
+        // only non-VPN networks and never report a TUN interface.
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
+                val caps = cm.getNetworkCapabilities(network)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
                 val name = lp.interfaceName ?: return
+                if (isTunInterface(name)) return
                 val index = runCatching { JavaNetworkInterface.getByName(name)?.index }
                     .getOrNull() ?: return
                 listener.updateDefaultInterface(name, index, false, false)
             }
-            override fun onLost(network: Network) =
+            override fun onLost(network: Network) {
+                val caps = cm.getNetworkCapabilities(network)
+                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
                 listener.updateDefaultInterface("", -1, false, false)
+            }
         }
-        cm.registerDefaultNetworkCallback(cb)
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        cm.registerNetworkCallback(request, cb)
         callback = cb
     }
+
+    private fun isTunInterface(name: String): Boolean =
+        name.startsWith("tun") || name.startsWith("ppp") || name.startsWith("utun")
 
     override fun closeDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
         callback?.let { cb ->
@@ -302,7 +339,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun getInterfaces(): NetworkInterfaceIterator {
         val items = runCatching {
-            JavaNetworkInterface.getNetworkInterfaces().toList().map { j ->
+            JavaNetworkInterface.getNetworkInterfaces().toList()
+                    .filter { !isTunInterface(it.name) }.map { j ->
                 io.nekohasekai.libbox.NetworkInterface().also {
                     it.index = j.index
                     it.name = j.name
