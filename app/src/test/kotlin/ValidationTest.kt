@@ -43,7 +43,10 @@ class ValidationTest {
     @Test fun captchaBounds() {
         assertTrue(Validation.Captcha.validateSolution(0, listOf(0), listOf(80)))
         assertTrue(Validation.Captcha.validateSolution(221, listOf(221), listOf(80)))
-        assertFalse(Validation.Captcha.validateSolution(222, listOf(0), listOf(80)))
+        // Solution is bitmap pixels: 300 is valid (hole at x=300 on a
+        // 442-wide bitmap); trailX stays in 221 scene units.
+        assertTrue(Validation.Captcha.validateSolution(300, listOf(150), listOf(70)))
+        assertFalse(Validation.Captcha.validateSolution(4097, listOf(0), listOf(80)))
         assertFalse(Validation.Captcha.validateSolution(-1, listOf(0), listOf(80)))
         assertFalse(Validation.Captcha.validateSolution(
             10, List(51) { it }, List(51) { 80 }))
