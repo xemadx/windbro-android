@@ -97,7 +97,7 @@ class WindBroUiTest {
     @Test
     fun loginFormShowsAndSignsIn() {
         launch()
-        composeRule.onNodeWithText("WindBro").assertIsDisplayed()
+        composeRule.onNodeWithText("Badban").assertIsDisplayed()
         composeRule.onNodeWithTag("username_field").assertIsDisplayed()
         composeRule.onNodeWithTag("password_field").assertIsDisplayed()
         screenshot("01-login-fa")
