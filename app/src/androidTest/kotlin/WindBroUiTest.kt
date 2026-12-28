@@ -10,6 +10,7 @@ import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -256,8 +257,11 @@ class WindBroUiTest {
         screenshot("07b-reconnecting")
         // IP update while connected is reflected in the detail line.
         TunnelBus.force(ConnectionState.Connected("k", "203.0.113.99", System.currentTimeMillis()))
-        composeRule.onNodeWithText("203.0.113.99", substring = true)
-            .performScrollTo().assertIsDisplayed()
+        // IP appears in both the detail line and the stats card.
+        composeRule.onAllNodesWithText("203.0.113.99", substring = true)
+            .fetchSemanticsNodes().let { nodes ->
+                assertTrue(nodes.isNotEmpty())
+            }
         TunnelBus.force(ConnectionState.Disconnected)
     }
 

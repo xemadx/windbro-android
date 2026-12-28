@@ -760,8 +760,8 @@ private fun ConnectButton(
                     .offset(x = thumbOffset, y = 8.dp)
                     .size(112.dp)
                     .shadow(10.dp, CircleShape, clip = false)
-                    .clip(CircleShape)
-                    .background(Color.White)
+                    // No clip: the check/cross badge sits on the rim.
+                    .background(Color.White, CircleShape)
                     .border(
                         2.dp,
                         if (connected) Color(0xFF16A34A)
