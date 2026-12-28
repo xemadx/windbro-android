@@ -268,8 +268,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun friendlyError(e: Exception): String = when (e) {
-        is ApiException -> Redact.text(e.message ?: "error")
-        else -> Redact.text(e.message ?: e.javaClass.simpleName)
+    /**
+     * Clear Persian (or English) message for the user. Server messages
+     * are mapped to known meanings; unknown ones are shown redacted
+     * and truncated, never with credentials or tokens.
+     */
+    private fun friendlyError(e: Exception): String {
+        val raw = Redact.text(e.message ?: e.javaClass.simpleName)
+        val lower = raw.lowercase()
+        val fa = _state.value.lang == "fa"
+        fun pick(faText: String, enText: String) = if (fa) faText else enText
+        return when {
+            "captcha" in lower -> pick(
+                "کپچا درست حل نشد؛ دوباره تلاش کن.",
+                "Captcha was not accepted; try again.",
+            )
+            "2fa" in lower || "two" in lower && "factor" in lower -> pick(
+                "کد تأیید دومرحله‌ای درست نیست.",
+                "The two-factor code is incorrect.",
+            )
+            "password" in lower || "credential" in lower ||
+                "username" in lower && "invalid" in lower -> pick(
+                "نام کاربری یا رمز عبور درست نیست.",
+                "Username or password is incorrect.",
+            )
+            "session hash" in lower -> pick(
+                "پاسخ سرور برای نشست قابل خواندن نبود؛ دوباره وارد شو.",
+                "The server session response could not be read; sign in again.",
+            )
+            e is ApiException.Network || "network" in lower ||
+                "failed" in lower && "request" in lower -> pick(
+                "ارتباط با سرور برقرار نشد؛ اینترنت را چک کن و دوباره تلاش کن.",
+                "Could not reach the server; check your connection and retry.",
+            )
+            else -> pick("خطا: ", "Error: ") + raw.take(200)
+        }
     }
 }

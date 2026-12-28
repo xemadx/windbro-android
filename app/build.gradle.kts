@@ -12,8 +12,8 @@ android {
         applicationId = "app.windbro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20003
-        versionName = "2.0.0-beta.3"
+        versionCode = 20004
+        versionName = "2.0.0-beta.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ABI splits below: arm64 for real phones, x86_64 for the CI emulator.
         vectorDrawables { useSupportLibrary = true }

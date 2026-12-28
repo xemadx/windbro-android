@@ -31,7 +31,7 @@ object ApiParsing {
             CaptchaChallenge(top, bgBytes, sliderBytes)
         }
         val token = when (val t = data.opt("token")) {
-            is String -> if (t.isEmpty()) null else Validation.validateToken(t, 512)
+            is String -> if (t.isEmpty()) null else Validation.validateToken(t, 4096)
                 ?: throw ApiException.InvalidResponse("secure token invalid")
             is Number -> t.toString()
             else -> null
@@ -42,11 +42,11 @@ object ApiParsing {
     fun parseSession(data: JSONObject, fallbackHash: String): SessionInfo {
         val rawHash = asString(data.opt("session_auth_hash")) ?: ""
         val hash = if (rawHash.isEmpty()) fallbackHash
-            else Validation.validateToken(rawHash, 512)
+            else Validation.validateToken(rawHash, 4096)
                 ?: throw ApiException.InvalidResponse("session hash invalid")
         if (hash.isEmpty()) throw ApiException.InvalidResponse("session hash is missing")
         val locHash = asString(data.opt("loc_hash"))?.takeIf { it.isNotEmpty() }?.let {
-            Validation.validateToken(it, 256)
+            Validation.validateToken(it, 1024)
                 ?: throw ApiException.InvalidResponse("loc_hash invalid")
         }
         val alc = mutableListOf<String>()
@@ -54,7 +54,7 @@ object ApiParsing {
             if (items.length() > 64) throw ApiException.InvalidResponse("alc list is too large")
             for (i in 0 until items.length()) {
                 asString(items.opt(i))?.let {
-                    alc += Validation.validateToken(it, 128)
+                    alc += Validation.validateToken(it, 512)
                         ?: throw ApiException.InvalidResponse("alc entry invalid")
                 }
             }

@@ -66,6 +66,31 @@ class ApiParsingTest {
         assertThrows(ApiException::class.java) { ApiParsing.parseSession(hostile, "") }
     }
 
+    @Test fun sessionHashWithRealWorldCharacters() {
+        // Regression (beta.3 on a real phone): captcha solved correctly,
+        // server accepted the login, but our own token allowlist
+        // [A-Za-z0-9-_.=] rejected the genuine session hash and the app
+        // showed "session hash invalid". Real hashes may contain
+        // base64/other visible-ASCII characters and exceed 512 chars.
+        val hash = "16816824-1-1549308123-AbC+/xYz==:q%7E" + "aB3+/=".repeat(120)
+        val data = JSONObject()
+            .put("session_auth_hash", hash)
+            .put("username", "emad")
+            .put("is_premium", 0)
+            .put("loc_hash", "loc+/hash=:42")
+            .put("alc", JSONArray(listOf("alc+/1", "alc:2")))
+        val session = ApiParsing.parseSession(data, "")
+        assertEquals(hash, session.authHash)
+        assertEquals("loc+/hash=:42", session.locHash)
+        assertEquals(listOf("alc+/1", "alc:2"), session.alc)
+        // Header-unsafe values are still refused.
+        for (bad in listOf("a b", "a\r\nInjected: x", "a\tb", "هش")) {
+            assertThrows(ApiException::class.java) {
+                ApiParsing.parseSession(JSONObject().put("session_auth_hash", bad), "")
+            }
+        }
+    }
+
     @Test fun signingIsStable() {
         assertEquals(32, WindscribeApi.clientAuthHash(0).length)
         assertEquals(64, WindscribeApi.secureTokenSignature("token").length)

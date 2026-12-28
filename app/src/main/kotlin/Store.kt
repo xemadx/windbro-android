@@ -64,7 +64,7 @@ class Store(context: Context) {
             )
             String(cipher.doFinal(Base64.decode(ct, Base64.NO_WRAP)), Charsets.UTF_8)
         }.getOrNull() ?: return null
-        if (Validation.validateToken(hash, 512) == null) return null
+        if (Validation.validateToken(hash, 4096) == null) return null
         return SessionInfo(
             authHash = hash,
             username = prefs.getString(KEY_USERNAME, "") ?: "",

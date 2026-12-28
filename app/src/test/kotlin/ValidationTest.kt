@@ -68,7 +68,12 @@ class ValidationTest {
 
     @Test fun tokensAndDisplay() {
         assertNotNull(Validation.validateToken("abc-DEF_123.=", 512))
+        // Real session hashes: base64/visible-ASCII chars are fine.
+        assertNotNull(Validation.validateToken("AbC+/xYz==:q%7E~", 4096))
+        assertNotNull(Validation.validateToken("a".repeat(600), 4096))
         assertNull(Validation.validateToken("a b", 512))
+        assertNull(Validation.validateToken("a\r\nb", 512))
+        assertNull(Validation.validateToken("a\u007Fb", 512))
         assertNull(Validation.validateToken("", 512))
         assertEquals("NL", Validation.cleanCountryCode("nl"))
         assertEquals("", Validation.cleanCountryCode("NLD"))

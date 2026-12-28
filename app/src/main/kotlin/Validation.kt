@@ -42,9 +42,19 @@ object Validation {
     fun validateApiDomain(domain: String): String? =
         API_DOMAINS.firstOrNull { it == domain }
 
+    /**
+     * Opaque server token (session hash, secure token, loc_hash, alc).
+     * The real Windscribe session hash is NOT limited to
+     * [A-Za-z0-9-_.=]: beta.3 rejected a genuine hash after a correct
+     * captcha and showed our own "session hash invalid" even though
+     * the server had accepted the login. The original client accepted
+     * the hash verbatim. We only require header-safe visible ASCII
+     * (no space/control/CR/LF, so it can never break the Authorization
+     * header) plus a generous length cap.
+     */
     fun validateToken(value: String, maxLen: Int): String? {
         if (value.isEmpty() || value.length > maxLen) return null
-        if (!value.all { it.isAsciiAlphanumeric() || it in "-_.=" }) return null
+        if (!value.all { it.code in 33..126 }) return null
         return value
     }
 
