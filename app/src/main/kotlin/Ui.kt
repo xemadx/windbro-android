@@ -456,7 +456,7 @@ private fun MainScreen(
                 // Live throughput: one TrafficStats counter read per
                 // second, only while connected and this screen is up.
                 var rates by remember(connection.sinceMs) {
-                    mutableStateOf(SpeedMeter.Rates(null, null))
+                    mutableStateOf(SpeedMeter.Rates(0, 0))
                 }
                 LaunchedEffect(connection.sinceMs) {
                     var previous = SpeedMeter.sample()
