@@ -94,14 +94,14 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/WindBro-2.0.0-beta.4-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/WindBro-2.0.0-beta.4-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.5-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.5-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
-          sha256sum WindBro-*.apk | tee SHA256SUMS
+          sha256sum Badban-*.apk | tee SHA256SUMS
           ls -lh
           echo "### APK" >> "$GITHUB_STEP_SUMMARY"
-          for f in WindBro-*.apk; do echo "- $f $(stat -c%s "$f") bytes" >> "$GITHUB_STEP_SUMMARY"; done
+          for f in Badban-*.apk; do echo "- $f $(stat -c%s "$f") bytes" >> "$GITHUB_STEP_SUMMARY"; done
           echo "- SHA256SUMS:" >> "$GITHUB_STEP_SUMMARY"
           cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
           echo "- libbox: sing-box $SING_BOX_TAG built from source (pinned commit dd41fd809165ededc39f55d8017713cc7a223b30)" >> "$GITHUB_STEP_SUMMARY"
@@ -214,12 +214,12 @@ jobs:
         run: |
           ls -R dist evidence || true
           mkdir -p release-assets
-          cp dist/WindBro-*.apk release-assets/
+          cp dist/Babban-*.apk release-assets/
           cp dist/SHA256SUMS release-assets/
           cp dist/libbox.aar.sha256 release-assets/ || true
           find evidence -name "*.png" -exec cp {} release-assets/ \; || true
           (cd release-assets && ls -lh && sha256sum -c SHA256SUMS)
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
-            --title "WindBro Android $GITHUB_REF_NAME" \
+            --title "Badban Android $GITHUB_REF_NAME" \
             --notes "Compose redesign (Persian RTL + English), sing-box 1.14.11 libbox built from pinned source in CI, emulator instrumented tests green. Signed with the debug/test key unless a release keystore secret is configured — personal testing build. Verify with SHA256SUMS."

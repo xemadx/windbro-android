@@ -1,6 +1,8 @@
-# WindBro Android — Compose redesign
+# Badban (بادبان) — Android
 
-Native Kotlin + Jetpack Compose (Material 3) redesign of WindBro: a
+<p align="center"><img src="docs/logo.png" alt="Badban logo" width="160"></p>
+
+Native Kotlin + Jetpack Compose (Material 3) redesign (formerly WindBro): a
 personal client that routes traffic through Windscribe's HTTPS proxy
 servers (port 443) using sing-box (`libbox`) behind Android's
 `VpnService` TUN. Persian RTL UI by default, English toggle, Vazirmatn
@@ -13,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.3** (versionCode 20003), branch `compose-redesign`
+- App: **2.0.0-beta.5** (versionCode 20005), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR

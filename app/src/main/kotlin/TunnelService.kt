@@ -234,7 +234,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification: Notification = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("WindBro")
+            .setContentTitle("Badban")
             .setContentText(title)
             .setSmallIcon(android.R.drawable.ic_lock_lock)
             .setContentIntent(openIntent)
@@ -252,7 +252,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     // --- PlatformInterface ---
     override fun openTun(options: TunOptions): Int {
-        val builder = Builder().setSession("WindBro").setMtu(options.getMTU())
+        val builder = Builder().setSession("Badban").setMtu(options.getMTU())
         for (list in listOf(options.getInet4Address(), options.getInet6Address())) {
             while (list.hasNext()) {
                 list.next().let { builder.addAddress(it.address(), it.prefix()) }

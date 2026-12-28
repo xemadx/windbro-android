@@ -12,6 +12,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
@@ -149,27 +151,14 @@ fun WindBroApp(
 @Composable
 private fun BrandHeader(strings: Strings, compact: Boolean = false) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            modifier = Modifier
-                .size(if (compact) 56.dp else 84.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
-                    )
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                Icons.Filled.Bolt,
-                contentDescription = null,
-                tint = Color(0xFF04211C),
-                modifier = Modifier.size(if (compact) 32.dp else 48.dp),
-            )
-        }
+        Image(
+            painter = painterResource(R.drawable.logo),
+            contentDescription = "Badban logo",
+            modifier = Modifier.size(if (compact) 56.dp else 92.dp),
+        )
         Spacer(Modifier.height(12.dp))
         Text(
-            "WindBro",
+            "Badban",
             style = if (compact) MaterialTheme.typography.headlineMedium
             else MaterialTheme.typography.headlineLarge,
             fontWeight = FontWeight.ExtraBold,
@@ -369,7 +358,7 @@ private fun MainScreen(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text("WindBro", fontWeight = FontWeight.ExtraBold) },
+                title = { Text("Badban", fontWeight = FontWeight.ExtraBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 actions = {
                     IconButton(
