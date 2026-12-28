@@ -85,6 +85,7 @@ class Store(context: Context) {
         listOf(
             KEY_SESSION_IV, KEY_SESSION_CT, KEY_USERNAME, KEY_PREMIUM,
             KEY_LOC_HASH, KEY_TRAFFIC_USED, KEY_TRAFFIC_MAX, KEY_ALC,
+            KEY_SELECTED,
         ).forEach { editor.remove(it) }
         if (everything) editor.clear()
         editor.apply()
@@ -128,6 +129,41 @@ class Store(context: Context) {
         get() = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
         set(value) { prefs.edit().putStringSet(KEY_FAVORITES, value).apply() }
 
+    /** Last selected server (non-sensitive snapshot: names + proxy
+     *  hostnames only, no credentials). The Quick Settings tile uses
+     *  it to connect without opening the app. Hostnames are
+     *  re-validated against the allowlist on load. */
+    fun saveSelected(center: DataCenter) {
+        val hosts = center.hosts.joinToString("\n") { "${it.hostname}|${it.weight}" }
+        val value = listOf(
+            center.id.toString(), center.countryCode, center.countryName,
+            center.city, center.nick, if (center.proOnly) "1" else "0", hosts,
+        ).joinToString("\u0001")
+        prefs.edit().putString(KEY_SELECTED, value).apply()
+    }
+
+    fun loadSelected(): DataCenter? {
+        val raw = prefs.getString(KEY_SELECTED, null) ?: return null
+        val parts = raw.split("\u0001")
+        if (parts.size != 7) return null
+        val hosts = parts[6].split("\n").mapNotNull { line ->
+            val bits = line.split("|")
+            val host = bits.getOrNull(0)?.let { Validation.validateProxyHostname(it) }
+                ?: return@mapNotNull null
+            ProxyHost(host, bits.getOrNull(1)?.toLongOrNull() ?: 1L)
+        }
+        if (hosts.isEmpty()) return null
+        return DataCenter(
+            id = parts[0].toLongOrNull() ?: 0L,
+            countryCode = Validation.cleanCountryCode(parts[1]),
+            countryName = Validation.cleanDisplay(parts[2], 80),
+            city = Validation.cleanDisplay(parts[3], 80),
+            nick = Validation.cleanDisplay(parts[4], 80),
+            proOnly = parts[5] == "1",
+            hosts = hosts,
+        )
+    }
+
     var recent: List<String>
         get() = (prefs.getString(KEY_RECENT, "") ?: "").split('\n').filter { it.isNotBlank() }
         set(value) { prefs.edit().putString(KEY_RECENT, value.take(8).joinToString("\n")).apply() }
@@ -146,5 +182,6 @@ class Store(context: Context) {
         private const val KEY_ALLOW_LAN = "allow_lan"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_RECENT = "recent"
+        private const val KEY_SELECTED = "selected_server"
     }
 }

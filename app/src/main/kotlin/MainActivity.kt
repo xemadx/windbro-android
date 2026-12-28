@@ -44,6 +44,7 @@ class MainActivity : ComponentActivity() {
                     connection = connection,
                     onLogin = vm::login,
                     onCaptchaSubmit = vm::submitCaptcha,
+                    onCaptchaRefresh = vm::refreshCaptcha,
                     onConnectToggle = {
                         when (connection) {
                             is ConnectionState.Connected,

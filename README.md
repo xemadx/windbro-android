@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.7** (versionCode 20007), branch `compose-redesign`
+- App: **2.0.0-beta.8** (versionCode 20008), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -26,6 +26,43 @@ font, real country flags.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.8 (mirroring Windows beta.8)
+
+- Circular power button like Windows — no slider/toggle and no logo
+  on the button (logo stays on the app icon and the Quick Settings
+  tile); green check / red cross badge on the circle, spinner ring
+  while busy, instant touch feedback.
+- Quick Settings tile with the Badban logo mark: one tap
+  connects with the last selected server or disconnects; subtitle is
+  the server name; busy stays tappable so disconnect always wins;
+  no session / no selected server / missing VPN consent opens the
+  app instead. Tile state syncs from the real connection state on
+  every transition (`requestListeningState`). Settings has an
+  "add tile" prompt (Android 13+).
+- Non-blocking, cancellable connect with an epoch guard: disconnect
+  always wins even mid-connect (credential fetch, host probe, engine
+  start, watchdog reconnect); probe sockets are closed on disconnect
+  and teardown never queues behind a blocking connect. Rapid taps
+  mint newer epochs; only the newest can take effect.
+- No false "Connected": still only after the real CONNECT+TLS probe
+  through the proxy returns a public IP (pinned host, fixed exit IP,
+  keepalive, watchdog reconnect to the same host — all preserved).
+- Wrong captcha stays on the captcha step with a fresh challenge
+  (plus a manual fresh-captcha button); wrong 2FA code highlights
+  the 2FA field without clearing username/password.
+- Selecting a server never auto-connects; an explicit connect
+  button on the server screen (and the power button) connects.
+  Free servers first for a free account, Pro after.
+- Ping: bounded parallelism (16), hard per-host timeout (3s),
+  progressive results, UI never locks.
+- Clear Persian errors for common failures (captcha, 2FA,
+  credentials, expired session, rate limit, traffic limit, Pro-only
+  server, timeout, network, server, VPN permission, probe failure).
+- Windows-only beta.8 items have no Android equivalent: WFP kill
+  switch, UAC elevation, system tray, installer, DPAPI credential
+  storage (Android uses VpnService always-on/block settings, the QS
+  tile instead of tray, sideload APK, Android Keystore).
 
 ## Security notes (vs the old Android build)
 

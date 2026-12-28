@@ -34,9 +34,13 @@ data class CaptchaChallenge(
     val top: Int,
     val background: ByteArray,
     val slider: ByteArray,
+    /** Unique per challenge: a fresh captcha after a wrong solve must
+     *  reset the slider even if it happens to share the same `top`. */
+    val nonce: Long = System.nanoTime(),
 ) {
-    override fun equals(other: Any?): Boolean = other is CaptchaChallenge && top == other.top
-    override fun hashCode(): Int = top
+    override fun equals(other: Any?): Boolean =
+        other is CaptchaChallenge && top == other.top && nonce == other.nonce
+    override fun hashCode(): Int = 31 * top + nonce.hashCode()
 }
 
 data class AuthToken(val token: String?, val captcha: CaptchaChallenge?)

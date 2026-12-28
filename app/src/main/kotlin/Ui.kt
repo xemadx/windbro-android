@@ -1,14 +1,10 @@
 package app.windbro
 
 import android.content.Intent
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.offset
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.filled.Close
@@ -115,6 +111,7 @@ fun WindBroApp(
     connection: ConnectionState,
     onLogin: (String, String, String) -> Unit,
     onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onCaptchaRefresh: () -> Unit,
     onConnectToggle: () -> Unit,
     onNavigate: (Screen) -> Unit,
     onSearch: (String) -> Unit,
@@ -149,13 +146,14 @@ fun WindBroApp(
             label = "screen",
         ) { screen ->
             when (screen) {
-                Screen.LOGIN -> LoginScreen(state, onLogin, onCaptchaSubmit, onLanguage)
+                Screen.LOGIN -> LoginScreen(state, onLogin, onCaptchaSubmit, onCaptchaRefresh, onLanguage)
                 Screen.MAIN -> MainScreen(
                     state, connection, onConnectToggle, onNavigate, onRetryServers
                 )
                 Screen.SERVERS -> ServersScreen(
                     state, connection, onNavigate, onSearch, onSelect,
                     onToggleFavorite, onPingAll, onFastest, onRetryServers,
+                    onConnectToggle,
                 )
                 Screen.SETTINGS -> SettingsScreen(
                     state, onNavigate, onLanguage, onAllowLan, onSignOut
@@ -231,6 +229,7 @@ private fun LoginScreen(
     state: UiState,
     onLogin: (String, String, String) -> Unit,
     onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onCaptchaRefresh: () -> Unit,
     onLanguage: (String) -> Unit,
 ) {
     val strings = state.strings
@@ -263,6 +262,15 @@ private fun LoginScreen(
                     Text(strings.captchaTitle, style = MaterialTheme.typography.titleLarge)
                     Spacer(Modifier.height(12.dp))
                     CaptchaView(state.captcha, strings, state.loggingIn, onCaptchaSubmit)
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedButton(
+                        onClick = onCaptchaRefresh,
+                        enabled = !state.loggingIn,
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                            .testTag("captcha_refresh")
+                            .semantics { contentDescription = "captcha refresh" },
+                        shape = RoundedCornerShape(14.dp),
+                    ) { Text(strings.captchaRefresh) }
                 } else {
                     OutlinedTextField(
                         value = username,
@@ -296,10 +304,18 @@ private fun LoginScreen(
                             .testTag("password_field").semantics { contentDescription = "password field" },
                     )
                     Spacer(Modifier.height(14.dp))
+                    val twoFactorError =
+                        state.loginErrorKind == LoginErrorKind.TWO_FACTOR
                     OutlinedTextField(
                         value = twoFactor,
                         onValueChange = { twoFactor = it.filter { c -> c.isDigit() }.take(10) },
                         label = { Text(strings.twoFactor) },
+                        isError = twoFactorError,
+                        supportingText = if (twoFactorError) {
+                            { Text(strings.twoFactorError) }
+                        } else {
+                            null
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
@@ -596,6 +612,16 @@ private fun MainScreen(
                 }
             }
             Spacer(Modifier.height(28.dp))
+            Text(
+                "Badban ${BuildConfig.VERSION_NAME} · sing-box 1.14.11",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+                    .testTag("version_footer")
+                    .semantics { contentDescription = "version footer" },
+            )
+            Spacer(Modifier.height(16.dp))
         }
     }
 }
@@ -618,18 +644,18 @@ private fun Chip(text: String) {
 }
 
 /**
- * The main control: a big, unmistakable toggle switch with the Badban
- * logo on its thumb.
- *  - OFF (disconnected/failed): thumb left, neutral track;
- *  - BUSY (connecting/probing/reconnecting/disconnecting): thumb in
- *    the middle with a spinner — never looks on or off by mistake;
- *  - ON (connected): thumb right, green track, check badge;
- *  - disconnect flash: red track + cross badge for a moment, then
- *    back to the calm OFF look.
- * Pressed feedback is immediate; the state itself flips in the tap's
- * own frame (see AppViewModel), so rapid taps cannot confuse it:
- * busy states ignore extra connect taps and a tap while busy means
- * disconnect, exactly like the state machine says.
+ * The main control (beta.8, like Windows): a clean circular power
+ * button — no slider/toggle, no logo on it (the logo lives on the app
+ * icon and the Quick Settings tile).
+ *  - OFF (disconnected/failed): calm slate circle, power glyph;
+ *  - BUSY (connecting/probing/reconnecting/disconnecting): blue with
+ *    a spinner ring — never looks on or off by mistake, and a tap
+ *    still means disconnect (disconnect always wins);
+ *  - ON (connected): green/teal with the green check badge;
+ *  - disconnect flash: red circle + red cross badge for a moment,
+ *    then back to the calm OFF look.
+ * Pressed feedback is immediate and the state flips in the tap's own
+ * frame (see AppViewModel), so rapid taps cannot confuse it.
  */
 @Composable
 private fun ConnectButton(
@@ -670,7 +696,7 @@ private fun ConnectButton(
             if (flash == show) flash = null
         }
     }
-    val trackColors = when {
+    val circleColors = when {
         flash == false -> listOf(Color(0xFFEF4444), Color(0xFFDC2626))
         connected || flash == true -> listOf(Color(0xFF22C55E), Color(0xFF0D9488))
         busy -> listOf(Color(0xFF38BDF8), Color(0xFF0284C7))
@@ -686,134 +712,112 @@ private fun ConnectButton(
         false -> Color(0xFFEF4444)
         null -> if (connected) Color(0xFF2DD4BF) else Color.Transparent
     }
-    val thumbOffset by animateDpAsState(
-        targetValue = when {
-            connected -> 168.dp
-            busy -> 88.dp
-            else -> 8.dp
-        },
-        animationSpec = if (reducedMotion) tween(0)
-        else spring(dampingRatio = 0.72f, stiffness = 420f),
-        label = "thumbOffset",
-    )
+    val glyphColor = if (connected || busy || flash != null ||
+        connection is ConnectionState.Failed
+    ) {
+        Color.White
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.96f else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
+        targetValue = if (pressed) 0.94f else 1f,
+        animationSpec = if (reducedMotion) tween(0)
+        else spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "pressScale",
     )
     val badgeScale by animateFloatAsState(
         targetValue = if (flash != null || connected || reducedMotion) 1f else 0.6f,
-        animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
+        animationSpec = if (reducedMotion) tween(0)
+        else spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "badgeScale",
     )
-    // Physical switch geometry is always LTR (off=left, on=right),
-    // even in the Persian RTL UI, so it can never mirror-confuse.
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-    Box(contentAlignment = Alignment.Center) {
-        // Halo behind the switch: green flash on connect, red on cut.
-        Box(
-            modifier = Modifier
-                .size(width = 308.dp, height = 148.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(haloColor.copy(alpha = if (flash != null) 0.32f else 0.16f)),
-        )
-        Box(
-            modifier = Modifier
-                .size(width = 288.dp, height = 128.dp)
-                .scale(pressScale)
-                .shadow(16.dp, RoundedCornerShape(999.dp), clip = false)
-                .clip(RoundedCornerShape(999.dp))
-                .background(Brush.horizontalGradient(trackColors))
-                .border(
-                    1.5.dp,
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                    RoundedCornerShape(999.dp),
-                )
-                .clickable(interactionSource = interaction, indication = null) { onToggle() }
-                .testTag("connect_button")
-                .semantics {
-                    contentDescription = "connect button"
-                    role = Role.Switch
-                    stateDescription = if (connected) "on" else if (busy) "busy" else "off"
-                },
-        ) {
-            // ON/OFF word on the empty side of the track.
-            Text(
-                when {
-                    connected -> strings.connected
-                    busy -> strings.connecting
-                    else -> strings.disconnected
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (connected || busy || flash != null) Color.White
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(if (connected) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(horizontal = 26.dp),
-            )
-            // Thumb with the Badban logo.
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(contentAlignment = Alignment.Center) {
+            // Halo behind the circle: green flash on connect, red on cut.
             Box(
                 modifier = Modifier
-                    .offset(x = thumbOffset, y = 8.dp)
-                    .size(112.dp)
-                    .shadow(10.dp, CircleShape, clip = false)
-                    // No clip: the check/cross badge sits on the rim.
-                    .background(Color.White, CircleShape)
+                    .size(196.dp)
+                    .clip(CircleShape)
+                    .background(haloColor.copy(alpha = if (flash != null) 0.30f else 0.15f)),
+            )
+            Box(
+                modifier = Modifier
+                    .size(172.dp)
+                    .scale(pressScale)
+                    .shadow(16.dp, CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(circleColors))
                     .border(
-                        2.dp,
-                        if (connected) Color(0xFF16A34A)
-                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                        1.5.dp,
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
                         CircleShape,
-                    ),
+                    )
+                    .clickable(interactionSource = interaction, indication = null) { onToggle() }
+                    .testTag("connect_button")
+                    .semantics {
+                        contentDescription = "connect button"
+                        role = Role.Button
+                        stateDescription =
+                            if (connected) "on" else if (busy) "busy" else "off"
+                    },
                 contentAlignment = Alignment.Center,
             ) {
-                Image(
-                    painter = painterResource(R.drawable.logo),
-                    contentDescription = "Badban logo",
-                    modifier = Modifier.size(84.dp).clip(CircleShape),
+                Icon(
+                    Icons.Filled.PowerSettingsNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(84.dp),
+                    tint = glyphColor,
                 )
                 if (busy) {
                     CircularProgressIndicator(
-                        modifier = Modifier.size(104.dp),
-                        color = Color(0xFF0284C7),
+                        modifier = Modifier.size(156.dp),
+                        color = Color.White.copy(alpha = 0.9f),
                         strokeWidth = 4.dp,
                     )
                 }
-                // Check / cross badge on the thumb.
-                if (connected || flash == false) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .offset(x = (-5).dp, y = (-5).dp)
-                            .size(38.dp)
-                            .scale(badgeScale)
-                            .clip(CircleShape)
-                            .background(
-                                if (flash == false) Color(0xFFEF4444) else Color(0xFF22C55E)
-                            )
-                            .border(2.5.dp, Color.White, CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            if (flash == false) Icons.Filled.Close else Icons.Filled.Check,
-                            contentDescription = if (flash == false) {
-                                "disconnected cross"
-                            } else {
-                                "connected check"
-                            },
-                            modifier = Modifier.size(24.dp).testTag(
-                                if (flash == false) "disconnected_cross" else "connected_check"
-                            ),
-                            tint = Color.White,
+            }
+            // Check / cross badge on the circle rim.
+            if (connected || flash == false) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = (-8).dp, y = (-8).dp)
+                        .size(46.dp)
+                        .scale(badgeScale)
+                        .clip(CircleShape)
+                        .background(
+                            if (flash == false) Color(0xFFEF4444) else Color(0xFF22C55E)
                         )
-                    }
+                        .border(3.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (flash == false) Icons.Filled.Close else Icons.Filled.Check,
+                        contentDescription = if (flash == false) {
+                            "disconnected cross"
+                        } else {
+                            "connected check"
+                        },
+                        modifier = Modifier.size(28.dp).testTag(
+                            if (flash == false) "disconnected_cross" else "connected_check"
+                        ),
+                        tint = Color.White,
+                    )
                 }
             }
         }
-    }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            when {
+                connected || busy -> strings.disconnectAction
+                else -> strings.connectAction
+            },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -836,6 +840,7 @@ private fun ServersScreen(
     onPingAll: () -> Unit,
     onFastest: () -> Unit,
     onRetryServers: () -> Unit,
+    onConnectToggle: () -> Unit,
 ) {
     val strings = state.strings
     val query = state.search.trim().lowercase()
@@ -846,7 +851,12 @@ private fun ServersScreen(
             center.nick.lowercase().contains(query) ||
             center.countryCode.lowercase() == query
     }
-    val sorted = if (state.pings.isEmpty()) filtered else Ping.sortByPing(filtered, state.pings)
+    val pingSorted = if (state.pings.isEmpty()) filtered else Ping.sortByPing(filtered, state.pings)
+    // Free servers first for a free account, Pro after (also after a
+    // ping sort: an unusable Pro server never jumps the queue).
+    val sorted = ServerOrdering.orderForAccount(
+        pingSorted, state.session?.isPremium ?: true,
+    )
     val favorites = sorted.filter { it.key in state.favorites }
     val recent = state.recent.mapNotNull { key -> sorted.firstOrNull { it.key == key } }
 
@@ -939,27 +949,83 @@ private fun ServersScreen(
                         OutlinedButton(onClick = onRetryServers) { Text(strings.retry) }
                     }
                 }
-                else -> LazyColumn(
+                else -> Column(modifier = Modifier.fillMaxSize()) {
+                    LazyColumn(
+                    modifier = Modifier.weight(1f)
+                        .testTag("server_list").semantics { contentDescription = "server list" },
                     contentPadding = PaddingValues(bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.testTag("server_list").semantics { contentDescription = "server list" },
                 ) {
                     if (favorites.isNotEmpty() && query.isEmpty()) {
                         item { SectionTitle(strings.favorites) }
                         items(favorites, key = { "fav-" + it.key }) { center ->
-                            ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                            ServerCard(state, center, onSelect, onToggleFavorite)
                         }
                     }
                     if (recent.isNotEmpty() && query.isEmpty()) {
                         item { SectionTitle(strings.recent) }
                         items(recent, key = { "recent-" + it.key }) { center ->
-                            ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                            ServerCard(state, center, onSelect, onToggleFavorite)
                         }
                     }
-                    item { SectionTitle(strings.allServers) }
-                    items(sorted, key = { it.key }) { center ->
-                        ServerCard(state, center, onSelect, onToggleFavorite, onNavigate)
+                    if (state.session?.isPremium == false && query.isEmpty()) {
+                        val free = sorted.filter { !it.proOnly }
+                        val pro = sorted.filter { it.proOnly }
+                        if (free.isNotEmpty()) {
+                            item { SectionTitle(strings.freeServers) }
+                            items(free, key = { it.key }) { center ->
+                                ServerCard(state, center, onSelect, onToggleFavorite)
+                            }
+                        }
+                        if (pro.isNotEmpty()) {
+                            item { SectionTitle(strings.proServers) }
+                            items(pro, key = { it.key }) { center ->
+                                ServerCard(state, center, onSelect, onToggleFavorite)
+                            }
+                        }
+                    } else {
+                        item { SectionTitle(strings.allServers) }
+                        items(sorted, key = { it.key }) { center ->
+                            ServerCard(state, center, onSelect, onToggleFavorite)
+                        }
                     }
+                    }
+                    // Selecting never connects by itself; this explicit
+                    // button (or the power button on the main screen) does.
+                    val canConnect = state.selected != null &&
+                        (connection is ConnectionState.Disconnected ||
+                            connection is ConnectionState.Failed)
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            onNavigate(Screen.MAIN)
+                            onConnectToggle()
+                        },
+                        enabled = canConnect,
+                        modifier = Modifier.fillMaxWidth().height(54.dp)
+                            .testTag("explicit_connect_button")
+                            .semantics { contentDescription = "explicit connect button" },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Icon(Icons.Filled.PowerSettingsNew, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            when {
+                                connection is ConnectionState.Connected ->
+                                    strings.connected
+                                connection is ConnectionState.Connecting ||
+                                    connection is ConnectionState.Probing ||
+                                    connection is ConnectionState.Reconnecting ->
+                                    strings.connecting
+                                state.selected != null ->
+                                    "${strings.connectToServer} · ${state.selected!!.title}"
+                                else -> strings.connectAction
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
                 }
             }
         }
@@ -982,16 +1048,13 @@ private fun ServerCard(
     center: DataCenter,
     onSelect: (DataCenter) -> Unit,
     onToggleFavorite: (DataCenter) -> Unit,
-    onNavigate: (Screen) -> Unit,
 ) {
     val strings = state.strings
     val selected = state.selectedKey == center.key
     Card(
         modifier = Modifier.fillMaxWidth()
-            .clickable {
-                onSelect(center)
-                onNavigate(Screen.MAIN)
-            }
+            // Select only — connecting is the explicit button's job.
+            .clickable { onSelect(center) }
             .semantics { contentDescription = "server ${center.countryCode} ${center.city}" },
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(
@@ -1021,10 +1084,8 @@ private fun ServerCard(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            if (center.proOnly) {
-                Chip(strings.pro)
-                Spacer(Modifier.width(8.dp))
-            }
+            Chip(if (center.proOnly) strings.pro else strings.free)
+            Spacer(Modifier.width(8.dp))
             val ping = state.pings[center.key]
             if (state.pings.isNotEmpty()) {
                 Text(
@@ -1190,6 +1251,60 @@ private fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.testTag("diagnostics_text").semantics { contentDescription = "diagnostics text" },
+                    )
+                }
+            }
+            SettingsCard {
+                Text(strings.addTile, style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    strings.addTileHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+                var tileResult by remember { mutableStateOf<String?>(null) }
+                OutlinedButton(
+                    onClick = {
+                        if (android.os.Build.VERSION.SDK_INT >= 33) {
+                            val manager = context.getSystemService(
+                                android.app.StatusBarManager::class.java
+                            )
+                            manager.requestAddTileService(
+                                android.content.ComponentName(
+                                    context, BadbanTileService::class.java,
+                                ),
+                                "Badban",
+                                android.graphics.drawable.Icon.createWithResource(
+                                    context, R.drawable.ic_tile_badban,
+                                ),
+                                { it.run() },
+                            ) { result ->
+                                tileResult = if (result ==
+                                    android.app.StatusBarManager
+                                        .TILE_ADD_REQUEST_RESULT_TILE_ADDED ||
+                                    result == android.app.StatusBarManager
+                                        .TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED
+                                ) {
+                                    strings.tileAdded
+                                } else {
+                                    null
+                                }
+                            }
+                        }
+                    },
+                    enabled = android.os.Build.VERSION.SDK_INT >= 33,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .testTag("add_tile_button")
+                        .semantics { contentDescription = "add tile button" },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(strings.addTile) }
+                tileResult?.let { result ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        result,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
                     )
                 }
             }

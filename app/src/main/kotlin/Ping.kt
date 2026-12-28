@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetSocketAddress
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -27,7 +28,10 @@ object Ping {
         override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
     })
 
-    suspend fun pingMs(hostname: String, timeoutMs: Int = 4000): Long? {
+    const val MAX_PARALLEL = 16
+    const val TIMEOUT_MS = 3_000
+
+    suspend fun pingMs(hostname: String, timeoutMs: Int = TIMEOUT_MS): Long? {
         val host = Validation.validateProxyHostname(hostname) ?: return null
         return withContext(Dispatchers.IO) {
             val started = System.nanoTime()
@@ -48,17 +52,33 @@ object Ping {
         }
     }
 
-    /** Pings every center's first host, capped parallelism. */
+    /**
+     * Pings every center's first host with bounded parallelism and a
+     * hard per-host timeout (beta.8): a hung host can never lock the
+     * UI or stall the whole sweep, and results stream back through
+     * [onResult] as they land instead of all at the end. The timeout
+     * starts only once a permit is held, so queued hosts are not
+     * timed out before they even start.
+     */
     suspend fun pingAll(
         centers: List<DataCenter>,
-        parallelism: Int = 12,
+        parallelism: Int = MAX_PARALLEL,
+        timeoutMs: Long = TIMEOUT_MS.toLong(),
         ping: suspend (String) -> Long? = { pingMs(it) },
+        onResult: ((String, Long?) -> Unit)? = null,
     ): Map<String, Long?> = coroutineScope {
         val semaphore = Semaphore(parallelism.coerceIn(1, 32))
         centers.map { center ->
             async {
                 val host = center.hosts.firstOrNull()?.hostname
-                val result = if (host == null) null else semaphore.withPermit { ping(host) }
+                val result = if (host == null) {
+                    null
+                } else {
+                    semaphore.withPermit {
+                        withTimeoutOrNull(timeoutMs.coerceAtLeast(1)) { ping(host) }
+                    }
+                }
+                onResult?.invoke(center.key, result)
                 center.key to result
             }
         }.awaitAll().toMap()

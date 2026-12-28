@@ -55,6 +55,16 @@ data class Strings(
     val unlimited: String,
     val close: String,
     val back: String,
+    val connectAction: String,
+    val disconnectAction: String,
+    val connectToServer: String,
+    val captchaRefresh: String,
+    val twoFactorError: String,
+    val addTile: String,
+    val addTileHint: String,
+    val tileAdded: String,
+    val freeServers: String,
+    val proServers: String,
 )
 
 val FaStrings = Strings(
@@ -111,6 +121,16 @@ val FaStrings = Strings(
     unlimited = "نامحدود",
     close = "بستن",
     back = "برگرد",
+    connectAction = "اتصال",
+    disconnectAction = "قطع اتصال",
+    connectToServer = "اتصال به این سرور",
+    captchaRefresh = "کپچای تازه",
+    twoFactorError = "کد دومرحله‌ای درست نیست؛ کد تازه را وارد کن",
+    addTile = "افزودن کاشی تنظیمات سریع",
+    addTileHint = "کاشی Badban را به پنل تنظیمات سریع اضافه کن تا بدون باز کردن اپ وصل/قطع شوی.",
+    tileAdded = "کاشی اضافه شد",
+    freeServers = "سرورهای رایگان",
+    proServers = "سرورهای Pro",
 )
 
 val EnStrings = Strings(
@@ -167,6 +187,16 @@ val EnStrings = Strings(
     unlimited = "Unlimited",
     close = "Close",
     back = "Back",
+    connectAction = "Connect",
+    disconnectAction = "Disconnect",
+    connectToServer = "Connect to this server",
+    captchaRefresh = "Fresh captcha",
+    twoFactorError = "Incorrect two-factor code; enter a fresh one",
+    addTile = "Add Quick Settings tile",
+    addTileHint = "Add the Badban tile to Quick Settings to connect/disconnect without opening the app.",
+    tileAdded = "Tile added",
+    freeServers = "Free servers",
+    proServers = "Pro servers",
 )
 
 fun stringsFor(lang: String): Strings = if (lang == "en") EnStrings else FaStrings

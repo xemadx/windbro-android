@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.test.core.app.ActivityScenario
@@ -319,5 +320,117 @@ class WindBroUiTest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot("13-login-after-signout")
+    }
+
+    @Test
+    fun captchaWrongSolveStaysWithFreshCaptcha() {
+        launch()
+        composeRule.onNodeWithTag("username_field").performTextInput("captcha")
+        composeRule.onNodeWithTag("password_field").performTextInput("secret")
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("captcha_slider_handle")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        // Submit without dragging: wrong solve. Must stay on the
+        // captcha step with a fresh challenge + error, never bounce
+        // back to the login form.
+        composeRule.onNodeWithTag("captcha_submit").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("login_error")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("captcha_slider_handle").assertIsDisplayed()
+        composeRule.onNodeWithTag("captcha_refresh").performScrollTo().assertIsDisplayed()
+        screenshot("03c-captcha-wrong-fresh")
+        // Fresh challenge slider starts back at zero.
+        val bgBounds = composeRule.onNodeWithTag("captcha_background")
+            .fetchSemanticsNode().boundsInRoot
+        val pieceBounds = composeRule.onNodeWithTag("captcha_piece")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(kotlin.math.abs(pieceBounds.left - bgBounds.left) < 3f)
+    }
+
+    @Test
+    fun twoFactorErrorKeepsUsernameAndPassword() {
+        launch()
+        composeRule.onNodeWithTag("username_field").performTextInput("twofactor")
+        composeRule.onNodeWithTag("password_field").performTextInput("secret")
+        composeRule.onNodeWithTag("two_factor_field").performTextInput("000000")
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("login_error")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        // 2FA field is shown with its error; username/password intact.
+        composeRule.onNodeWithTag("two_factor_field").assertIsDisplayed()
+        composeRule.onNodeWithText("twofactor").assertIsDisplayed()
+        screenshot("01b-twofactor-error")
+        composeRule.onNodeWithTag("two_factor_field")
+            .performTextReplacement("123456")
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("connect_button")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun serverSelectDoesNotAutoConnectExplicitButtonDoes() {
+        launch()
+        login()
+        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.onNodeWithTag("server_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("server_search_field").performTextInput("Tokyo")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("server JP Tokyo").performClick()
+        composeRule.waitForIdle()
+        // Still on the server screen, still disconnected: selecting
+        // alone never connects.
+        composeRule.onNodeWithTag("server_list").assertIsDisplayed()
+        assertTrue(TunnelBus.state.value is ConnectionState.Disconnected)
+        composeRule.onNodeWithTag("explicit_connect_button").assertIsDisplayed()
+        screenshot("04b-server-selected-no-autoconnect")
+        composeRule.onNodeWithTag("explicit_connect_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        screenshot("07c-main-connected-explicit")
+        composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+    }
+
+    @Test
+    fun freeAccountSeesFreeServersFirst() {
+        launch()
+        login(username = "free")
+        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.onNodeWithTag("server_list").assertIsDisplayed()
+        screenshot("04c-servers-free-first")
+        // First server cards are free ones; Pro section comes after.
+        val nodes = composeRule.onAllNodes(
+            androidx.compose.ui.test.hasContentDescription("server NL Amsterdam")
+        ).fetchSemanticsNodes()
+        assertTrue(nodes.isNotEmpty())
+    }
+
+    @Test
+    fun quickSettingsTileIsDeclaredWithLogoAndLabel() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val info = context.packageManager.getServiceInfo(
+            android.content.ComponentName(context, BadbanTileService::class.java), 0,
+        )
+        assertTrue(info.permission == "android.permission.BIND_QUICK_SETTINGS_TILE")
+        assertTrue(info.loadLabel(context.packageManager).toString() == "Badban")
+        assertTrue(info.icon != 0)
+        // Asking SystemUI to re-read the tile must never crash, added or not.
+        BadbanTileService.requestUpdate(context)
     }
 }

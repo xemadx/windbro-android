@@ -56,28 +56,50 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     private var tun: ParcelFileDescriptor? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val worker = Executors.newSingleThreadExecutor()
-    @Volatile private var generation = 0
     @Volatile private var probePool: java.util.concurrent.ExecutorService? = null
+    /** Live probe sockets; closing them on disconnect unblocks a
+     *  probe immediately instead of waiting out its timeouts. */
+    private val probeSockets: MutableSet<java.net.Socket> =
+        java.util.Collections.newSetFromMap(
+            java.util.concurrent.ConcurrentHashMap<java.net.Socket, Boolean>()
+        )
+
+    private fun closeProbeSockets() {
+        probeSockets.forEach { runCatching { it.close() } }
+        probeSockets.clear()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                // Invalidate any in-flight connect and interrupt host
-                // probing immediately, not after the worker queue drains.
-                generation++
+                // Disconnect always wins, even mid-connect: invalidate
+                // the epoch, kill probe sockets, and tear down NOW on
+                // a side thread — never queued behind a blocking
+                // connect on the worker.
+                TunnelBus.invalidate()
                 probePool?.shutdownNow()
-                worker.execute { shutdown(toDisconnected = true) }
+                closeProbeSockets()
+                Thread { shutdown(toDisconnected = true) }
+                    .apply { isDaemon = true }.start()
                 return START_NOT_STICKY
             }
             ACTION_START -> {
                 val pending = PendingConfig.take()
                 if (pending == null) {
-                    TunnelBus.force(ConnectionState.Failed(null, "missing tunnel configuration"))
+                    TunnelBus.force(
+                        ConnectionState.Failed(
+                            null,
+                            ErrorClassifier.friendly(
+                                ApiException.InvalidResponse("invalid response"),
+                                Store(this).language,
+                            ),
+                        )
+                    )
                     stopSelf()
                     return START_NOT_STICKY
                 }
                 startForegroundWithNotification(pending.centerTitle)
-                val gen = ++generation
+                val gen = TunnelBus.beginAttempt()
                 worker.execute { connect(pending, gen) }
                 return START_STICKY
             }
@@ -88,7 +110,14 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 // the app and reconnects. Android's own "block connections
                 // without VPN" setting is the kill switch in the meantime.
                 TunnelBus.force(
-                    ConnectionState.Failed(null, "service restarted by system; open WindBro to reconnect")
+                    ConnectionState.Failed(
+                        null,
+                        if (Store(this).language == "en") {
+                            "Service restarted by the system; open Badban to reconnect"
+                        } else {
+                            "سرویس توسط سیستم ری‌استارت شد؛ برای اتصال دوباره Badban را باز کن"
+                        },
+                    )
                 )
                 stopSelf()
                 return START_NOT_STICKY
@@ -96,7 +125,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         }
     }
 
-    private fun connect(pending: PendingConfig.Config, gen: Int) {
+    private fun connect(pending: PendingConfig.Config, gen: Long) {
         val store = Store(this)
         try {
             if (!TunnelBus.transition(ConnectionState.Connecting(pending.centerKey))) {
@@ -109,6 +138,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 }.getOrNull() ?: return@mapNotNull null
                 SingBoxConfig.ResolvedHost(valid, ip)
             }
+            if (!TunnelBus.isCurrent(gen)) return
             require(resolved.isNotEmpty()) { "could not resolve any server for this location" }
 
             // Pick the fastest host BEFORE the tunnel starts, by a real
@@ -118,8 +148,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             // sessions (Telegram) are not dropped into "Connecting…"
             // and uploads are not killed by a host switch.
             TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
-            val selection = selectFastestHost(resolved, pending.creds)
-            if (gen != generation) return
+            val selection = selectFastestHost(resolved, pending.creds, gen)
+            if (!TunnelBus.isCurrent(gen)) return
             val chosen = selection?.first
             val publicIp = selection?.second
             if (chosen == null || publicIp == null) {
@@ -128,12 +158,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     "probe failed for ${pending.centerKey}: $reason; not starting tunnel"
                 )
                 shutdown(toDisconnected = false)
-                TunnelBus.force(
-                    ConnectionState.Failed(
-                        pending.centerKey,
-                        "اتصال برقرار نشد؛ بررسی IP ناموفق بود ($reason)",
+                if (TunnelBus.isCurrent(gen)) {
+                    TunnelBus.force(
+                        ConnectionState.Failed(
+                            pending.centerKey,
+                            ErrorClassifier.friendly(
+                                ApiException.Network("probe failed: $reason"),
+                                store.language,
+                            ),
+                        )
                     )
-                )
+                }
                 return
             }
 
@@ -153,7 +188,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 cachePath = store.cacheFile().absolutePath,
             )
             server!!.startOrReloadService(config.toString(), OverrideOptions())
-            if (gen != generation) return
+            if (!TunnelBus.isCurrent(gen)) {
+                // Disconnect landed while the engine was starting:
+                // it wins, the just-started engine goes straight down.
+                runCatching { server?.closeService() }
+                return
+            }
             store.appendDiagnostic(
                 "connected ${pending.centerKey} host=${chosen.hostname} ip=$publicIp"
             )
@@ -164,12 +204,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             startForegroundWithNotification(pending.centerTitle)
             startWatchdog(pending, chosen, publicIp, sinceMs, gen)
         } catch (e: Exception) {
-            if (gen != generation) return
+            if (!TunnelBus.isCurrent(gen)) return
             store.appendDiagnostic("connect failed: ${e.javaClass.simpleName} ${e.message}")
             shutdown(toDisconnected = false)
-            TunnelBus.force(
-                ConnectionState.Failed(pending.centerKey, Redact.text(e.message ?: "connect failed"))
-            )
+            if (TunnelBus.isCurrent(gen)) {
+                TunnelBus.force(
+                    ConnectionState.Failed(
+                        pending.centerKey,
+                        ErrorClassifier.friendly(e, store.language),
+                    )
+                )
+            }
         }
     }
 
@@ -191,6 +236,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun selectFastestHost(
         hosts: List<SingBoxConfig.ResolvedHost>,
         creds: ProxyCreds,
+        gen: Long,
     ): Triple<SingBoxConfig.ResolvedHost?, String?, String>? {
         val auth = android.util.Base64.encodeToString(
             "${creds.username}:${creds.password}".toByteArray(Charsets.UTF_8),
@@ -203,7 +249,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             try {
                 val futures = hosts.map { host -> pool.submit<HostProbe> { probeOne(host, auth) } }
                 val probes = futures.mapNotNull { future ->
-                    runCatching { future.get(20, java.util.concurrent.TimeUnit.SECONDS) }
+                    runCatching { future.get(15, java.util.concurrent.TimeUnit.SECONDS) }
                         .getOrNull()
                 }
                 probes.firstOrNull { it.error != null }?.let { lastError = it.error!! }
@@ -213,6 +259,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 pool.shutdownNow()
                 if (probePool === pool) probePool = null
             }
+            if (!TunnelBus.isCurrent(gen)) return Triple(null, null, "cancelled")
             if (attempt == 0) Thread.sleep(1_500)
         }
         return Triple(null, null, lastError)
@@ -221,14 +268,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     private fun probeOne(host: SingBoxConfig.ResolvedHost, auth: String): HostProbe {
         val startedNs = System.nanoTime()
         fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
-        return runCatching {
+        val opened = mutableListOf<java.net.Socket>()
+        return try {
             val factory = javax.net.ssl.SSLSocketFactory.getDefault()
                 as javax.net.ssl.SSLSocketFactory
             val raw = java.net.Socket()
-            raw.connect(java.net.InetSocketAddress(host.ipv4, 443), 5_000)
+            opened += raw; probeSockets += raw
+            raw.connect(java.net.InetSocketAddress(host.ipv4, 443), 4_000)
             val ssl = factory.createSocket(raw, host.hostname, 443, true)
                 as javax.net.ssl.SSLSocket
-            ssl.soTimeout = 5_000
+            opened += ssl; probeSockets += ssl
+            ssl.soTimeout = 4_000
             ssl.startHandshake()
             val out = ssl.outputStream
             out.write(
@@ -251,12 +301,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             val statusLine = header.lineSequence().firstOrNull() ?: ""
             if (!statusLine.contains(" 200")) {
-                ssl.close()
                 return HostProbe(host, null, elapsedMs(), "${host.hostname} CONNECT $statusLine")
             }
             val inner = factory.createSocket(ssl, "api.ipify.org", 443, true)
                 as javax.net.ssl.SSLSocket
-            inner.soTimeout = 5_000
+            opened += inner; probeSockets += inner
+            inner.soTimeout = 4_000
             inner.startHandshake()
             inner.outputStream.write(
                 ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
@@ -265,15 +315,19 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             )
             inner.outputStream.flush()
             val body = inner.inputStream.bufferedReader().use { it.readText() }.take(4096)
-            inner.close()
             val ip = parseProbeIp(body.substringAfter("\r\n\r\n", body))
             HostProbe(host, ip, elapsedMs(), if (ip == null) "${host.hostname} bad probe body" else null)
-        }.getOrElse { e ->
+        } catch (e: Exception) {
             HostProbe(
                 host, null, elapsedMs(),
                 "${host.hostname} ${e.javaClass.simpleName}: " +
                     Redact.text(e.message ?: "").take(120),
             )
+        } finally {
+            opened.forEach { socket ->
+                probeSockets -= socket
+                runCatching { socket.close() }
+            }
         }
     }
 
@@ -295,7 +349,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         host: SingBoxConfig.ResolvedHost,
         initialIp: String,
         sinceMs: Long,
-        gen: Int,
+        gen: Long,
     ) {
         val auth = android.util.Base64.encodeToString(
             "${pending.creds.username}:${pending.creds.password}"
@@ -306,9 +360,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             val store = Store(this)
             var currentIp = initialIp
             var failures = 0
-            while (gen == generation) {
-                Thread.sleep(WatchdogPolicy.PROBE_INTERVAL_MS)
-                if (gen != generation) break
+            while (TunnelBus.isCurrent(gen)) {
+                if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
+                if (!TunnelBus.isCurrent(gen)) break
                 if (TunnelBus.state.value !is ConnectionState.Connected) break
                 var probe = probeOne(host, auth)
                 if (probe.publicIp == null) {
@@ -316,8 +370,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     if (WatchdogPolicy.decide(null, currentIp, failures) ==
                         WatchdogPolicy.Action.CONFIRM_FAILURE
                     ) {
-                        Thread.sleep(WatchdogPolicy.CONFIRM_DELAY_MS)
-                        if (gen != generation) break
+                        if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
+                        if (!TunnelBus.isCurrent(gen)) break
                         probe = probeOne(host, auth)
                         if (probe.publicIp == null) failures++
                     }
@@ -340,7 +394,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
                     WatchdogPolicy.Action.RECONNECT -> {
                         val recoveredIp = reconnectSameHost(pending, host, auth, gen)
-                        if (gen != generation) break
+                        if (!TunnelBus.isCurrent(gen)) break
                         if (recoveredIp == null) break // Failed already reported
                         currentIp = recoveredIp
                         failures = 0
@@ -359,18 +413,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         pending: PendingConfig.Config,
         host: SingBoxConfig.ResolvedHost,
         auth: String,
-        gen: Int,
+        gen: Long,
     ): String? {
         val store = Store(this)
         for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
-            if (gen != generation) return null
+            if (!TunnelBus.isCurrent(gen)) return null
             TunnelBus.transition(ConnectionState.Reconnecting(pending.centerKey, attempt))
             store.appendDiagnostic(
                 "watchdog: tunnel dead, reconnect attempt $attempt to pinned ${host.hostname}"
             )
             runCatching { server?.closeService() }
-            Thread.sleep(WatchdogPolicy.backoffMs(attempt))
-            if (gen != generation) return null
+            if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
             val probe = probeOne(host, auth)
             val ip = probe.publicIp ?: continue
             val started = runCatching {
@@ -385,6 +438,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     cachePath = store.cacheFile().absolutePath,
                 )
                 server!!.startOrReloadService(config.toString(), OverrideOptions())
+                if (!TunnelBus.isCurrent(gen)) {
+                    // Disconnect won during reconnect: engine down.
+                    runCatching { server?.closeService() }
+                    error("cancelled")
+                }
             }.isSuccess
             if (started) {
                 store.appendDiagnostic(
@@ -393,22 +451,32 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 return ip
             }
         }
-        if (gen == generation) {
+        if (TunnelBus.isCurrent(gen)) {
             store.appendDiagnostic("watchdog: reconnect failed after " +
                 "${WatchdogPolicy.MAX_RECONNECT_ATTEMPTS} attempts to ${host.hostname}")
-            worker.execute { shutdown(toDisconnected = false) }
+            Thread { shutdown(toDisconnected = false) }
+                .apply { isDaemon = true }.start()
             TunnelBus.force(
                 ConnectionState.Failed(
                     pending.centerKey,
-                    "اتصال قطع شد و اتصال مجدد به همان سرور هم موفق نبود؛ دوباره وصل شو",
+                    if (store.language == "en") {
+                        "Connection dropped and reconnecting to the same server failed; connect again"
+                    } else {
+                        "اتصال قطع شد و اتصال مجدد به همان سرور هم موفق نبود؛ دوباره وصل شو"
+                    },
                 )
             )
         }
         return null
     }
 
+    /** Clean teardown: engine, TUN and callbacks all go down so no
+     *  traffic stays locked in a dead tunnel. Epoch invalidation is
+     *  the caller's job (disconnect/revoke/destroy), so a connect
+     *  failure can still report Failed for its own epoch after
+     *  shutting down. */
     private fun shutdown(toDisconnected: Boolean) {
-        generation++
+        closeProbeSockets()
         runCatching { server?.closeService() }
         runCatching { server?.close() }
         server = null
@@ -433,15 +501,31 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     override fun onRevoke() {
         // Another VPN took over or the user revoked permission.
-        worker.execute {
+        TunnelBus.invalidate()
+        Thread {
             shutdown(toDisconnected = false)
             TunnelBus.force(ConnectionState.Disconnected)
-        }
+        }.apply { isDaemon = true }.start()
     }
 
     override fun onDestroy() {
-        worker.execute { shutdown(toDisconnected = true) }
+        TunnelBus.invalidate()
+        Thread { shutdown(toDisconnected = true) }
+            .apply { isDaemon = true }.start()
         super.onDestroy()
+    }
+
+    /** Sleep that wakes promptly when the epoch is invalidated
+     *  (disconnect), instead of sleeping through the whole delay. */
+    private fun sleepWhileCurrent(gen: Long, totalMs: Long): Boolean {
+        var remaining = totalMs
+        while (remaining > 0) {
+            if (!TunnelBus.isCurrent(gen)) return false
+            val slice = minOf(remaining, 250L)
+            Thread.sleep(slice)
+            remaining -= slice
+        }
+        return TunnelBus.isCurrent(gen)
     }
 
     private fun startForegroundWithNotification(title: String) {
@@ -613,7 +697,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     // --- CommandServerHandler ---
     override fun serviceStop() {
-        worker.execute { shutdown(toDisconnected = true) }
+        TunnelBus.invalidate()
+        Thread { shutdown(toDisconnected = true) }
+            .apply { isDaemon = true }.start()
     }
     override fun serviceReload() {}
     override fun getSystemProxyStatus(): SystemProxyStatus = SystemProxyStatus()

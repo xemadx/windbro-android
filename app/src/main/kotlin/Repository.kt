@@ -55,8 +55,19 @@ class FakeRepository : WindBroRepository {
         if (username == "captcha" && captchaSolution == null) {
             throw ApiException.Api("captcha", "captcha required")
         }
+        if (username == "captcha" && captchaSolution != null &&
+            captchaSolution !in 285..315
+        ) {
+            // Wrong solve: the app must stay on the captcha step with
+            // a fresh challenge (beta.8), not bounce to the form.
+            throw ApiException.Api("captcha", "captcha solution incorrect")
+        }
+        if (username == "twofactor" && twoFactor != "123456") {
+            throw ApiException.Api("2fa", "2fa code invalid")
+        }
         return SessionInfo(
-            authHash = "fakehash123", username = username, isPremium = true,
+            authHash = "fakehash123", username = username,
+            isPremium = username != "free",
             locHash = "fakeloc", trafficUsed = 1_000_000, trafficMax = -1, alc = emptyList(),
         )
     }

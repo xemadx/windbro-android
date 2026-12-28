@@ -3,12 +3,12 @@ package app.windbro
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 enum class Screen { LOGIN, MAIN, SERVERS, SETTINGS }
 
@@ -27,6 +27,7 @@ data class UiState(
     val pinging: Boolean = false,
     val loggingIn: Boolean = false,
     val error: String? = null,
+    val loginErrorKind: LoginErrorKind? = null,
     val captcha: CaptchaChallenge? = null,
     val diagnostics: String = "",
 ) {
@@ -46,12 +47,15 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             favorites = store.favorites,
             recent = store.recent,
             allowLan = store.allowLan,
+            selectedKey = store.loadSelected()?.key,
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
     val connection: StateFlow<ConnectionState> = TunnelBus.state
 
-    private val actionInFlight = AtomicBoolean(false)
+    private var connectJob: Job? = null
+    private var pingJob: Job? = null
+    private var pingGeneration = 0L
     private var pendingUsername = ""
     private var pendingPassword = ""
     private var pendingTwoFactor: String? = null
@@ -91,7 +95,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSearch(query: String) = _state.update { it.copy(search = query) }
 
+    /** Selecting a server NEVER connects by itself (beta.8); the
+     *  explicit connect button / power button does that. The choice
+     *  is persisted so the QS tile can use the last selected server. */
     fun select(center: DataCenter) {
+        if (!fakeMode) store.saveSelected(center)
         _state.update { it.copy(selectedKey = center.key) }
     }
 
@@ -103,25 +111,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun login(username: String, password: String, twoFactor: String) {
-        if (!_state.value.loggingIn) {
-            _state.update { it.copy(loggingIn = true, error = null, captcha = null) }
-            viewModelScope.launch {
-                try {
-                    val auth = repository.requestAuthToken(username.trim(), password)
-                    pendingUsername = username.trim()
-                    pendingPassword = password
-                    pendingTwoFactor = twoFactor.takeIf { it.isNotBlank() }
-                    pendingToken = auth.token
-                    if (auth.captcha != null) {
-                        _state.update { it.copy(captcha = auth.captcha, loggingIn = false) }
-                    } else {
-                        finishLogin(captchaSolution = null, trailX = null, trailY = null)
-                    }
-                } catch (e: Exception) {
-                    clearPending()
-                    _state.update {
-                        it.copy(loggingIn = false, error = friendlyError(e))
-                    }
+        if (_state.value.loggingIn) return
+        _state.update {
+            it.copy(loggingIn = true, error = null, loginErrorKind = null, captcha = null)
+        }
+        viewModelScope.launch {
+            try {
+                val auth = repository.requestAuthToken(username.trim(), password)
+                pendingUsername = username.trim()
+                pendingPassword = password
+                pendingTwoFactor = twoFactor.takeIf { it.isNotBlank() }
+                pendingToken = auth.token
+                if (auth.captcha != null) {
+                    _state.update { it.copy(captcha = auth.captcha, loggingIn = false) }
+                } else {
+                    finishLogin(captchaSolution = null, trailX = null, trailY = null)
+                }
+            } catch (e: Exception) {
+                clearPending()
+                _state.update {
+                    it.copy(
+                        loggingIn = false,
+                        error = friendlyError(e),
+                        loginErrorKind = ErrorClassifier.classify(e),
+                    )
                 }
             }
         }
@@ -129,9 +142,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun submitCaptcha(solution: Int, trailX: List<Int>, trailY: List<Int>) {
         if (_state.value.loggingIn) return
-        _state.update { it.copy(loggingIn = true, error = null) }
+        _state.update { it.copy(loggingIn = true, error = null, loginErrorKind = null) }
         viewModelScope.launch {
             finishLogin(solution, trailX, trailY)
+        }
+    }
+
+    /** Manual "fresh captcha" while staying on the captcha step. */
+    fun refreshCaptcha() {
+        if (_state.value.loggingIn || pendingUsername.isEmpty()) return
+        _state.update { it.copy(loggingIn = true, error = null, loginErrorKind = null) }
+        viewModelScope.launch {
+            runCatching { repository.requestAuthToken(pendingUsername, pendingPassword) }
+                .onSuccess { auth ->
+                    pendingToken = auth.token
+                    _state.update {
+                        it.copy(captcha = auth.captcha, loggingIn = false)
+                    }
+                    if (auth.captcha == null) {
+                        finishLogin(captchaSolution = null, trailX = null, trailY = null)
+                    }
+                }
+                .onFailure { e ->
+                    _state.update {
+                        it.copy(
+                            loggingIn = false, error = friendlyError(e),
+                            loginErrorKind = ErrorClassifier.classify(e),
+                        )
+                    }
+                }
         }
     }
 
@@ -154,13 +193,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     session = session, screen = Screen.MAIN,
                     loggingIn = false, captcha = null, error = null,
+                    loginErrorKind = null,
                 )
             }
             loadServers(session)
         } catch (e: Exception) {
-            clearPending()
-            _state.update {
-                it.copy(loggingIn = false, captcha = null, error = friendlyError(e))
+            val kind = ErrorClassifier.classify(e)
+            when (ErrorClassifier.loginRecovery(kind)) {
+                ErrorClassifier.LoginRecovery.FRESH_CAPTCHA -> {
+                    // Wrong solve: stay on the captcha step and bring a
+                    // fresh challenge; never bounce to the first screen
+                    // and never lose the typed credentials.
+                    val fresh = runCatching {
+                        repository.requestAuthToken(pendingUsername, pendingPassword)
+                    }.getOrNull()
+                    if (fresh?.captcha != null) {
+                        pendingToken = fresh.token
+                        _state.update {
+                            it.copy(
+                                loggingIn = false, captcha = fresh.captcha,
+                                error = friendlyError(e), loginErrorKind = kind,
+                            )
+                        }
+                    } else {
+                        // Server no longer wants a captcha: back to the
+                        // form (fields keep their values) with the error.
+                        _state.update {
+                            it.copy(
+                                loggingIn = false, captcha = null,
+                                error = friendlyError(e), loginErrorKind = kind,
+                            )
+                        }
+                    }
+                }
+                ErrorClassifier.LoginRecovery.SHOW_TWO_FACTOR_FIELD -> {
+                    // Wrong 2FA code: show/highlight the 2FA field; the
+                    // typed username/password stay exactly as they are.
+                    _state.update {
+                        it.copy(
+                            loggingIn = false, captcha = null,
+                            error = friendlyError(e), loginErrorKind = kind,
+                        )
+                    }
+                }
+                ErrorClassifier.LoginRecovery.BACK_TO_FORM -> {
+                    clearPending()
+                    _state.update {
+                        it.copy(
+                            loggingIn = false, captcha = null,
+                            error = friendlyError(e), loginErrorKind = kind,
+                        )
+                    }
+                }
             }
         }
     }
@@ -178,15 +262,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(loadingServers = true, error = null) }
         viewModelScope.launch {
             try {
-                val centers = repository.getServerList(active)
+                // Free servers first for a free account, Pro after.
+                val centers = ServerOrdering.orderForAccount(
+                    repository.getServerList(active), active.isPremium,
+                )
                 _state.update { state ->
+                    val selected = state.selectedKey
+                        ?.takeIf { key -> centers.any { it.key == key } }
+                        ?: ServerOrdering.defaultSelection(centers, active.isPremium)?.key
                     state.copy(
                         centers = centers,
                         loadingServers = false,
-                        selectedKey = state.selectedKey
-                            ?.takeIf { key -> centers.any { it.key == key } }
-                            ?: centers.firstOrNull()?.key,
+                        selectedKey = selected,
                     )
+                }
+                if (!fakeMode) {
+                    _state.value.selected?.let { store.saveSelected(it) }
                 }
             } catch (e: Exception) {
                 _state.update {
@@ -199,14 +290,31 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun pingAll() {
         val centers = _state.value.centers
         if (centers.isEmpty() || _state.value.pinging) return
+        val generation = ++pingGeneration
         _state.update { it.copy(pinging = true) }
-        viewModelScope.launch {
-            val results = if (fakeMode) {
-                centers.associate { it.key to (20L + (it.key.hashCode() and 0x3F)) }
-            } else {
-                Ping.pingAll(centers)
+        pingJob = viewModelScope.launch {
+            try {
+                if (fakeMode) {
+                    val results = centers.associate {
+                        it.key to (20L + (it.key.hashCode() and 0x3F))
+                    }
+                    if (generation == pingGeneration) {
+                        _state.update { it.copy(pings = results) }
+                    }
+                } else {
+                    // Bounded parallel + per-host timeout inside Ping;
+                    // results land progressively, UI never locks.
+                    Ping.pingAll(centers) { key, result ->
+                        if (generation == pingGeneration) {
+                            _state.update { it.copy(pings = it.pings + (key to result)) }
+                        }
+                    }
+                }
+            } finally {
+                if (generation == pingGeneration) {
+                    _state.update { it.copy(pinging = false) }
+                }
             }
-            _state.update { it.copy(pings = results, pinging = false) }
         }
     }
 
@@ -215,51 +323,63 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         Ping.fastest(state.centers, state.pings)?.let { select(it) }
     }
 
-    /** Returns true when VPN permission must be requested first. */
+    /**
+     * Explicit connect (power button / connect button / tile path in
+     * the app). Non-blocking and cancellable: returns immediately,
+     * shows Connecting in the tap's own frame, and a disconnect at any
+     * moment wins via the epoch guard. Returns true when VPN
+     * permission must be requested first.
+     */
     fun connect(needsPermission: Boolean): Boolean {
         val state = _state.value
         val center = state.selected ?: return false
         val session = state.session ?: return false
-        val conn = connection.value
-        if (conn is ConnectionState.Connecting || conn is ConnectionState.Probing ||
-            conn is ConnectionState.Disconnecting || conn is ConnectionState.Reconnecting
-        ) return false
+        when (connection.value) {
+            is ConnectionState.Connected,
+            is ConnectionState.Connecting,
+            is ConnectionState.Probing,
+            is ConnectionState.Reconnecting,
+            // Disconnect is already winning; an extra tap must not
+            // flip it back on. Once it settles off, tap again.
+            is ConnectionState.Disconnecting -> return false
+            is ConnectionState.Disconnected, is ConnectionState.Failed -> Unit
+        }
         if (needsPermission) return true
-        if (!actionInFlight.compareAndSet(false, true)) return false
-        // Instant touch feedback: show Connecting/spinner in the same
-        // frame as the tap, BEFORE the (network) credential fetch.
-        // Previously the UI only reacted after credentials arrived,
-        // which felt like the button ignored the touch.
+        val epoch = TunnelBus.beginAttempt()
         if (!TunnelBus.transition(ConnectionState.Connecting(center.key))) {
             TunnelBus.force(ConnectionState.Connecting(center.key))
         }
-        viewModelScope.launch {
+        connectJob?.cancel()
+        connectJob = viewModelScope.launch {
             try {
                 val creds = repository.getCredentials(session.authHash)
-                // User may have tapped disconnect while credentials
-                // were loading; never start a tunnel they cancelled.
-                val current = connection.value
-                if (current !is ConnectionState.Connecting &&
-                    current !is ConnectionState.Probing
-                ) return@launch
+                // Disconnect (or a newer attempt) while credentials
+                // were loading wins: never start a cancelled tunnel.
+                if (!TunnelBus.isCurrent(epoch)) return@launch
                 tunnel.connect(center, creds, state.allowLan)
                 val recent = (listOf(center.key) + state.recent).distinct().take(8)
                 store.recent = recent
+                if (!fakeMode) store.saveSelected(center)
                 _state.update { it.copy(recent = recent, error = null) }
             } catch (e: Exception) {
-                TunnelBus.force(ConnectionState.Failed(center.key, friendlyError(e)))
-            } finally {
-                actionInFlight.set(false)
+                if (TunnelBus.isCurrent(epoch)) {
+                    TunnelBus.force(ConnectionState.Failed(center.key, friendlyError(e)))
+                }
             }
         }
         return false
     }
 
+    /** Disconnect always wins, even mid-connect: invalidate the epoch
+     *  first, cancel the credential fetch, then tear the tunnel down.
+     *  Instant feedback in the tap's own frame. */
     fun disconnect() {
         val conn = connection.value
-        if (conn is ConnectionState.Disconnected || conn is ConnectionState.Disconnecting) return
-        // Instant feedback in the tap's own frame; the service tears
-        // the tunnel down asynchronously behind this state.
+        if (conn is ConnectionState.Disconnected ||
+            conn is ConnectionState.Disconnecting
+        ) return
+        TunnelBus.invalidate()
+        connectJob?.cancel()
         val key = when (conn) {
             is ConnectionState.Connected -> conn.centerKey
             is ConnectionState.Connecting -> conn.centerKey
@@ -277,6 +397,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         val session = _state.value.session
         disconnect()
+        TunnelBus.invalidate()
+        pingJob?.cancel()
         viewModelScope.launch {
             if (session != null && !fakeMode) {
                 runCatching { repository.deleteSession(session.authHash) }
@@ -294,40 +416,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Clear Persian (or English) message for the user. Server messages
-     * are mapped to known meanings; unknown ones are shown redacted
-     * and truncated, never with credentials or tokens.
-     */
-    private fun friendlyError(e: Exception): String {
-        val raw = Redact.text(e.message ?: e.javaClass.simpleName)
-        val lower = raw.lowercase()
-        val fa = _state.value.lang == "fa"
-        fun pick(faText: String, enText: String) = if (fa) faText else enText
-        return when {
-            "captcha" in lower -> pick(
-                "کپچا درست حل نشد؛ دوباره تلاش کن.",
-                "Captcha was not accepted; try again.",
-            )
-            "2fa" in lower || "two" in lower && "factor" in lower -> pick(
-                "کد تأیید دومرحله‌ای درست نیست.",
-                "The two-factor code is incorrect.",
-            )
-            "password" in lower || "credential" in lower ||
-                "username" in lower && "invalid" in lower -> pick(
-                "نام کاربری یا رمز عبور درست نیست.",
-                "Username or password is incorrect.",
-            )
-            "session hash" in lower -> pick(
-                "پاسخ سرور برای نشست قابل خواندن نبود؛ دوباره وارد شو.",
-                "The server session response could not be read; sign in again.",
-            )
-            e is ApiException.Network || "network" in lower ||
-                "failed" in lower && "request" in lower -> pick(
-                "ارتباط با سرور برقرار نشد؛ اینترنت را چک کن و دوباره تلاش کن.",
-                "Could not reach the server; check your connection and retry.",
-            )
-            else -> pick("خطا: ", "Error: ") + raw.take(200)
-        }
-    }
+    /** Clear Persian (or English) message; see [ErrorClassifier]. */
+    private fun friendlyError(e: Exception): String =
+        ErrorClassifier.friendly(e, _state.value.lang)
 }

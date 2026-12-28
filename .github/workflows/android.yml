@@ -94,8 +94,8 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.7-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.7-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.8-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.8-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
@@ -222,4 +222,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Badban Android $GITHUB_REF_NAME" \
-            --notes "Compose redesign (Persian RTL + English), sing-box 1.14.11 libbox built from pinned source in CI, emulator instrumented tests green. Signed with the debug/test key unless a release keystore secret is configured — personal testing build. Verify with SHA256SUMS."
+            --notes "Badban Android beta.8: circular power button (no toggle/logo on it), Quick Settings tile with the Badban logo, disconnect always wins mid-connect (epoch guard), wrong captcha stays with a fresh challenge, wrong 2FA highlights its field, server select never auto-connects (explicit connect button), free servers first for free accounts, bounded timed ping, clear Persian errors. sing-box 1.14.11 libbox built from pinned source in CI, emulator instrumented tests green, no real-account testing. Signed with the debug/test key unless a release keystore secret is configured — personal testing build. Verify with SHA256SUMS."
