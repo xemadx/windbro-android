@@ -736,7 +736,7 @@ private fun ConnectButton(
                 .semantics {
                     contentDescription = "connect button"
                     role = Role.Switch
-                    stateDescription = statusText(strings, connection)
+                    stateDescription = if (connected) "on" else if (busy) "busy" else "off"
                 },
         ) {
             // ON/OFF word on the empty side of the track.
