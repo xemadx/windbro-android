@@ -227,7 +227,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
         // Green check right after connecting (stays while connected).
         screenshot("07-main-connected")
-        composeRule.onNodeWithTag("connected_check", useUnmergedNode = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("connected_check", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("live_speed").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -237,11 +237,11 @@ class WindBroUiTest {
         composeRule.waitUntil(timeoutMillis = 3_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("disconnected_cross"),
-                useUnmergedNode = true,
+                useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot("08-main-after-disconnect")
-        composeRule.onNodeWithTag("disconnected_cross", useUnmergedNode = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("disconnected_cross", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -249,7 +249,7 @@ class WindBroUiTest {
         launch()
         login()
         TunnelBus.force(ConnectionState.Connected("k", "203.0.113.7", System.currentTimeMillis()))
-        composeRule.onNodeWithTag("connected_check", useUnmergedNode = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("connected_check", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         // Watchdog drop: UI must show reconnecting, not false Connected.
         TunnelBus.force(ConnectionState.Reconnecting("k", 1))
         composeRule.onNodeWithTag("connection_status").performScrollTo().assertIsDisplayed()

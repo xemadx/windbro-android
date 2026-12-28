@@ -1,6 +1,14 @@
 package app.windbro
 
 import android.content.Intent
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.layout.offset
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.filled.Close
@@ -609,6 +617,20 @@ private fun Chip(text: String) {
     }
 }
 
+/**
+ * The main control: a big, unmistakable toggle switch with the Badban
+ * logo on its thumb.
+ *  - OFF (disconnected/failed): thumb left, neutral track;
+ *  - BUSY (connecting/probing/reconnecting/disconnecting): thumb in
+ *    the middle with a spinner — never looks on or off by mistake;
+ *  - ON (connected): thumb right, green track, check badge;
+ *  - disconnect flash: red track + cross badge for a moment, then
+ *    back to the calm OFF look.
+ * Pressed feedback is immediate; the state itself flips in the tap's
+ * own frame (see AppViewModel), so rapid taps cannot confuse it:
+ * busy states ignore extra connect taps and a tap while busy means
+ * disconnect, exactly like the state machine says.
+ */
 @Composable
 private fun ConnectButton(
     connection: ConnectionState,
@@ -621,15 +643,12 @@ private fun ConnectButton(
         connection is ConnectionState.Disconnecting ||
         connection is ConnectionState.Reconnecting
     val context = LocalContext.current
-    // Respect the system animator scale (reduced motion): no pulse,
-    // no flash, icons simply swap.
     val reducedMotion = remember {
         android.provider.Settings.Global.getFloat(
             context.contentResolver,
             android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f,
         ) == 0f
     }
-    // One-shot ✓ (green) / ✕ (red) flash on connect/disconnect.
     var flash by remember { mutableStateOf<Boolean?>(null) } // true=check
     var previous by remember { mutableStateOf<ConnectionState>(connection) }
     LaunchedEffect(connection) {
@@ -645,124 +664,155 @@ private fun ConnectButton(
         }
         if (show != null) {
             flash = show
-            // Icon swap itself is not motion; keep it readable even
-            // with reduced motion (emulator disables animations).
+            // Icon swap is not motion; keep it readable even with
+            // reduced motion (emulator disables animations).
             delay(2_000)
             if (flash == show) flash = null
         }
     }
-    val flashColor = when (flash) {
+    val trackColors = when {
+        flash == false -> listOf(Color(0xFFEF4444), Color(0xFFDC2626))
+        connected || flash == true -> listOf(Color(0xFF22C55E), Color(0xFF0D9488))
+        busy -> listOf(Color(0xFF38BDF8), Color(0xFF0284C7))
+        connection is ConnectionState.Failed ->
+            listOf(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.error)
+        else -> listOf(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceVariant,
+        )
+    }
+    val haloColor = when (flash) {
         true -> Color(0xFF22C55E)
         false -> Color(0xFFEF4444)
-        null -> null
+        null -> if (connected) Color(0xFF2DD4BF) else Color.Transparent
     }
-    val ringColor by animateColorAsState(
-        targetValue = flashColor ?: when {
-            connected -> Color(0xFF2DD4BF)
-            busy -> Color(0xFF38BDF8)
-            connection is ConnectionState.Failed -> MaterialTheme.colorScheme.error
-            else -> MaterialTheme.colorScheme.outline
+    val thumbOffset by animateDpAsState(
+        targetValue = when {
+            connected -> 168.dp
+            busy -> 88.dp
+            else -> 8.dp
         },
-        animationSpec = tween(if (reducedMotion) 0 else 300),
-        label = "ring",
+        animationSpec = if (reducedMotion) tween(0)
+        else spring(dampingRatio = 0.72f, stiffness = 420f),
+        label = "thumbOffset",
     )
-    val pulse = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by pulse.animateFloat(
-        initialValue = 1f,
-        targetValue = if (busy && !reducedMotion) 1.08f else 1.02f,
-        animationSpec = infiniteRepeatable(tween(900), RepeatMode.Reverse),
-        label = "pulseScale",
-    )
-    // Instant pressed feedback in the tap's own frame.
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressScale by animateFloatAsState(
-        targetValue = if (pressed) 0.94f else 1f,
+        targetValue = if (pressed) 0.96f else 1f,
         animationSpec = spring(dampingRatio = 0.55f, stiffness = 700f),
         label = "pressScale",
     )
-    val flashScale by animateFloatAsState(
-        targetValue = if (flash != null || reducedMotion) 1f else 0.6f,
+    val badgeScale by animateFloatAsState(
+        targetValue = if (flash != null || connected || reducedMotion) 1f else 0.6f,
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
-        label = "flashScale",
+        label = "badgeScale",
     )
+    // Physical switch geometry is always LTR (off=left, on=right),
+    // even in the Persian RTL UI, so it can never mirror-confuse.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
     Box(contentAlignment = Alignment.Center) {
-        // Outer halo: flashes green on connect, red on disconnect.
+        // Halo behind the switch: green flash on connect, red on cut.
         Box(
             modifier = Modifier
-                .size(200.dp)
-                .scale(if (reducedMotion) 1f else pulseScale)
-                .clip(CircleShape)
-                .background(ringColor.copy(alpha = if (flash != null) 0.30f else 0.13f)),
+                .size(width = 308.dp, height = 148.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(haloColor.copy(alpha = if (flash != null) 0.32f else 0.16f)),
         )
         Box(
             modifier = Modifier
-                .size(176.dp)
-                .clip(CircleShape)
-                .background(ringColor.copy(alpha = 0.10f))
-                .border(1.5.dp, ringColor.copy(alpha = 0.45f), CircleShape),
-        )
-        Box(
-            modifier = Modifier
-                .size(156.dp)
+                .size(width = 288.dp, height = 128.dp)
                 .scale(pressScale)
-                .shadow(18.dp, CircleShape, clip = false)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        flash == true -> Brush.linearGradient(
-                            listOf(Color(0xFF22C55E), Color(0xFF16A34A))
-                        )
-                        flash == false -> Brush.linearGradient(
-                            listOf(Color(0xFFEF4444), Color(0xFFDC2626))
-                        )
-                        connected || busy -> Brush.linearGradient(
-                            listOf(Color(0xFF2DD4BF), Color(0xFF38BDF8))
-                        )
-                        else -> Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.surface,
-                                MaterialTheme.colorScheme.surfaceVariant,
+                .shadow(16.dp, RoundedCornerShape(999.dp), clip = false)
+                .clip(RoundedCornerShape(999.dp))
+                .background(Brush.horizontalGradient(trackColors))
+                .border(
+                    1.5.dp,
+                    MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                    RoundedCornerShape(999.dp),
+                )
+                .clickable(interactionSource = interaction, indication = null) { onToggle() }
+                .testTag("connect_button")
+                .semantics {
+                    contentDescription = "connect button"
+                    role = Role.Switch
+                    stateDescription = statusText(strings, connection)
+                },
+        ) {
+            // ON/OFF word on the empty side of the track.
+            Text(
+                when {
+                    connected -> strings.connected
+                    busy -> strings.connecting
+                    else -> strings.disconnected
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (connected || busy || flash != null) Color.White
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .align(if (connected) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 26.dp),
+            )
+            // Thumb with the Badban logo.
+            Box(
+                modifier = Modifier
+                    .offset(x = thumbOffset, y = 8.dp)
+                    .size(112.dp)
+                    .shadow(10.dp, CircleShape, clip = false)
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(
+                        2.dp,
+                        if (connected) Color(0xFF16A34A)
+                        else MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+                        CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.logo),
+                    contentDescription = "Badban logo",
+                    modifier = Modifier.size(84.dp).clip(CircleShape),
+                )
+                if (busy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(104.dp),
+                        color = Color(0xFF0284C7),
+                        strokeWidth = 4.dp,
+                    )
+                }
+                // Check / cross badge on the thumb.
+                if (connected || flash == false) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .size(38.dp)
+                            .scale(badgeScale)
+                            .clip(CircleShape)
+                            .background(
+                                if (flash == false) Color(0xFFEF4444) else Color(0xFF22C55E)
                             )
+                            .border(2.5.dp, Color.White, CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (flash == false) Icons.Filled.Close else Icons.Filled.Check,
+                            contentDescription = if (flash == false) {
+                                "disconnected cross"
+                            } else {
+                                "connected check"
+                            },
+                            modifier = Modifier.size(24.dp).testTag(
+                                if (flash == false) "disconnected_cross" else "connected_check"
+                            ),
+                            tint = Color.White,
                         )
                     }
-                )
-                .border(2.dp, ringColor, CircleShape)
-                .clickable(interactionSource = interaction, indication = null) { onToggle() }
-                .testTag("connect_button").semantics { contentDescription = "connect button" },
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                flash == false -> Icon(
-                    Icons.Filled.Close,
-                    contentDescription = "disconnected cross",
-                    modifier = Modifier.size(76.dp).scale(flashScale)
-                        .testTag("disconnected_cross"),
-                    tint = Color.White,
-                )
-                connected -> Icon(
-                    // The check stays while connected; the green halo
-                    // flash around it is the one-shot part.
-                    Icons.Filled.Check,
-                    contentDescription = "connected check",
-                    modifier = Modifier.size(76.dp).scale(flashScale)
-                        .testTag("connected_check"),
-                    tint = Color.White,
-                )
-                busy -> CircularProgressIndicator(
-                    modifier = Modifier.size(56.dp),
-                    color = Color(0xFF04211C),
-                    strokeWidth = 4.dp,
-                )
-                else -> Icon(
-                    Icons.Filled.PowerSettingsNew,
-                    contentDescription = statusText(strings, connection),
-                    modifier = Modifier.size(64.dp),
-                    tint = if (connected) Color(0xFF04211C)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                }
             }
         }
+    }
     }
 }
 
