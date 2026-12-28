@@ -80,22 +80,27 @@ jobs:
       - name: Lint
         run: gradle :app:lintRelease --stacktrace
 
+      - name: Decode fixed signing keystore
+        env:
+          BADBAN_KEYSTORE_B64: ${{ secrets.BADBAN_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$BADBAN_KEYSTORE_B64" ]; then echo "::error::BADBAN_KEYSTORE_B64 secret missing; refusing to sign with a throwaway debug key"; exit 1; fi
+          echo "$BADBAN_KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/badban.p12"
+          ls -lh "$RUNNER_TEMP/badban.p12"
+
       - name: Assemble release APK (R8 + shrink)
         env:
-          KEYSTORE_PATH: ${{ secrets.KEYSTORE_PATH }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEYSTORE_PASSWORD: ${{ secrets.BADBAN_KEYSTORE_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_PATH" ]; then
-            echo "::warning::No release keystore configured; APK is signed with the debug/test key for personal testing only."
-          fi
+          export KEYSTORE_PATH="$RUNNER_TEMP/badban.p12"
           gradle :app:assembleRelease --stacktrace
 
       - name: APK info and checksums
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.8-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.8-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.9-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.9-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
@@ -178,6 +183,9 @@ jobs:
           disable-animations: true
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           script: bash tools/run_emulator_tests.sh
+        env:
+          BADBAN_KEYSTORE_B64: ${{ secrets.BADBAN_KEYSTORE_B64 }}
+          BADBAN_KEYSTORE_PASSWORD: ${{ secrets.BADBAN_KEYSTORE_PASSWORD }}
 
       - name: Upload screenshots and logcat
         if: always()
@@ -222,4 +230,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Badban Android $GITHUB_REF_NAME" \
-            --notes "Badban Android beta.8: circular power button (no toggle/logo on it), Quick Settings tile with the Badban logo, disconnect always wins mid-connect (epoch guard), wrong captcha stays with a fresh challenge, wrong 2FA highlights its field, server select never auto-connects (explicit connect button), free servers first for free accounts, bounded timed ping, clear Persian errors. sing-box 1.14.11 libbox built from pinned source in CI, emulator instrumented tests green, no real-account testing. Signed with the debug/test key unless a release keystore secret is configured — personal testing build. Verify with SHA256SUMS."
+            --notes "Badban Android beta.9: fixed signing identity. Previous betas were signed with a throwaway debug key generated fresh on each CI runner, so Android refused to install/upgrade over them (App not installed). beta.9 is signed with a fixed personal keystore kept in CI secrets; uninstall any older Badban once, then beta.9 and all future versions install and upgrade cleanly. Emulator tests include fresh install and upgrade reinstall of the signed release APK. Verify with SHA256SUMS."

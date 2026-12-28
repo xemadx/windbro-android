@@ -43,4 +43,20 @@ if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then
   exit 1
 fi
 echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
-exit $TEST_STATUS
+if [ $TEST_STATUS -ne 0 ]; then exit $TEST_STATUS; fi
+
+# --- Signed release APK: fresh install + upgrade reinstall (beta.9).
+# Regression test for "App not installed": the release APK must install
+# from zero and upgrade over itself with the fixed signing key.
+if [ -z "${BADBAN_KEYSTORE_B64:-}" ]; then echo "keystore secret missing"; exit 1; fi
+echo "$BADBAN_KEYSTORE_B64" | base64 -d > /tmp/badban.p12
+export KEYSTORE_PATH=/tmp/badban.p12
+export KEYSTORE_PASSWORD="${BADBAN_KEYSTORE_PASSWORD:-}"
+gradle :app:assembleRelease --stacktrace || exit 1
+APK=app/build/outputs/apk/release/app-x86_64-release.apk
+adb uninstall app.windbro || true
+adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
+adb shell dumpsys package app.windbro | grep -m1 versionCode
+adb install -r "$APK" || { echo "UPGRADE REINSTALL FAILED"; exit 1; }
+adb shell dumpsys package app.windbro | grep -m1 versionCode
+echo "signed release APK fresh install + upgrade reinstall OK"
