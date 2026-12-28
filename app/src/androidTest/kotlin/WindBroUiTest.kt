@@ -225,9 +225,9 @@ class WindBroUiTest {
         val connected = TunnelBus.state.value as ConnectionState.Connected
         assertTrue(connected.publicIp == "203.0.113.7")
         composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
-        // Green check flash right after connecting.
-        composeRule.onNodeWithTag("connected_check").assertIsDisplayed()
+        // Green check right after connecting (stays while connected).
         screenshot("07-main-connected")
+        composeRule.onNodeWithTag("connected_check").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("live_speed").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -239,8 +239,8 @@ class WindBroUiTest {
                 androidx.compose.ui.test.hasTestTag("disconnected_cross")
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("disconnected_cross").assertIsDisplayed()
         screenshot("08-main-after-disconnect")
+        composeRule.onNodeWithTag("disconnected_cross").performScrollTo().assertIsDisplayed()
     }
 
     @Test
