@@ -21,10 +21,10 @@ if gradle :app:installDebug --stacktrace; then
   adb shell cmd statusbar expand-settings || true
   sleep 3
   adb exec-out screencap -p > screenshots/14-qs-tile.png || true
-  adb shell input swipe 900 800 200 800 300 || true
+  adb shell input swipe 200 800 900 800 300 || true
   sleep 1
   adb exec-out screencap -p > screenshots/14b-qs-tile-page2.png || true
-  adb shell input swipe 900 800 200 800 300 || true
+  adb shell input swipe 200 800 900 800 300 || true
   sleep 1
   adb exec-out screencap -p > screenshots/14c-qs-tile-page3.png || true
   adb shell cmd statusbar collapse || true
