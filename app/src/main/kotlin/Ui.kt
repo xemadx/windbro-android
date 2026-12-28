@@ -643,7 +643,9 @@ private fun ConnectButton(
         }
         if (show != null) {
             flash = show
-            delay(if (reducedMotion) 350 else 1_400)
+            // Icon swap itself is not motion; keep it readable even
+            // with reduced motion (emulator disables animations).
+            delay(1_400)
             if (flash == show) flash = null
         }
     }
@@ -678,7 +680,7 @@ private fun ConnectButton(
         label = "pressScale",
     )
     val flashScale by animateFloatAsState(
-        targetValue = if (flash != null) 1f else 0.6f,
+        targetValue = if (flash != null || reducedMotion) 1f else 0.6f,
         animationSpec = spring(dampingRatio = 0.45f, stiffness = 500f),
         label = "flashScale",
     )
