@@ -123,10 +123,13 @@ fun WindBroApp(
         modifier = Modifier
             .fillMaxSize()
             .background(
+                // Solid colors only: an alpha stop in the gradient
+                // composites over the black window and produced a
+                // dark band across the middle of the screen.
                 Brush.verticalGradient(
                     listOf(
                         MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.07f),
+                        MaterialTheme.colorScheme.surfaceVariant,
                         MaterialTheme.colorScheme.background,
                     )
                 )
@@ -683,21 +686,21 @@ private fun ConnectButton(
         // Outer halo: flashes green on connect, red on disconnect.
         Box(
             modifier = Modifier
-                .size(216.dp)
+                .size(200.dp)
                 .scale(if (reducedMotion) 1f else pulseScale)
                 .clip(CircleShape)
                 .background(ringColor.copy(alpha = if (flash != null) 0.30f else 0.13f)),
         )
         Box(
             modifier = Modifier
-                .size(188.dp)
+                .size(176.dp)
                 .clip(CircleShape)
                 .background(ringColor.copy(alpha = 0.10f))
                 .border(1.5.dp, ringColor.copy(alpha = 0.45f), CircleShape),
         )
         Box(
             modifier = Modifier
-                .size(164.dp)
+                .size(156.dp)
                 .scale(pressScale)
                 .shadow(18.dp, CircleShape, clip = false)
                 .clip(CircleShape)

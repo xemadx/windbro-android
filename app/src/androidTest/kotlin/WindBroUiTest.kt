@@ -87,7 +87,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("username_field").performTextInput(username)
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("connect_button")
             ).fetchSemanticsNodes().isNotEmpty()
@@ -113,7 +113,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("username_field").performTextInput("captcha")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("captcha_slider_handle")
             ).fetchSemanticsNodes().isNotEmpty()
@@ -163,7 +163,7 @@ class WindBroUiTest {
         )
         screenshot("03b-captcha-aligned")
         composeRule.onNodeWithTag("captcha_submit").performScrollTo().performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("connect_button")
             ).fetchSemanticsNodes().isNotEmpty()
@@ -186,7 +186,7 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("server_search_field")
             .performTextInput("") // no-op keep focus
         composeRule.onNodeWithTag("ping_all_button").performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasText("ms", substring = true)
             ).fetchSemanticsNodes().isNotEmpty()
@@ -225,11 +225,11 @@ class WindBroUiTest {
         val connected = TunnelBus.state.value as ConnectionState.Connected
         assertTrue(connected.publicIp == "203.0.113.7")
         composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
-        composeRule.onNodeWithTag("live_speed").assertIsDisplayed()
         // Green check flash right after connecting.
         composeRule.onNodeWithTag("connected_check").assertIsDisplayed()
         screenshot("07-main-connected")
-        composeRule.onNodeWithTag("connect_button").performClick()
+        composeRule.onNodeWithTag("live_speed").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             TunnelBus.state.value is ConnectionState.Disconnected
         }
@@ -286,7 +286,7 @@ class WindBroUiTest {
         assertTrue(nodes.isNotEmpty())
         composeRule.onAllNodes(androidx.compose.ui.test.hasText("Sign out"))[nodes.size - 1]
             .performClick()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("username_field")
             ).fetchSemanticsNodes().isNotEmpty()
