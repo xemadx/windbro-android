@@ -56,6 +56,7 @@ class FakeTunnelController(
             is ConnectionState.Connected -> current.centerKey
             is ConnectionState.Connecting -> current.centerKey
             is ConnectionState.Probing -> current.centerKey
+            is ConnectionState.Reconnecting -> current.centerKey
             else -> null
         }
         if (TunnelBus.transition(ConnectionState.Disconnecting(key))) {

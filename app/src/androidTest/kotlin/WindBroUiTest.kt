@@ -244,6 +244,23 @@ class WindBroUiTest {
     }
 
     @Test
+    fun reconnectingStateIsShownHonestly() {
+        launch()
+        login()
+        TunnelBus.force(ConnectionState.Connected("k", "203.0.113.7", System.currentTimeMillis()))
+        composeRule.onNodeWithTag("connected_check").performScrollTo().assertIsDisplayed()
+        // Watchdog drop: UI must show reconnecting, not false Connected.
+        TunnelBus.force(ConnectionState.Reconnecting("k", 1))
+        composeRule.onNodeWithTag("connection_status").performScrollTo().assertIsDisplayed()
+        screenshot("07b-reconnecting")
+        // IP update while connected is reflected in the detail line.
+        TunnelBus.force(ConnectionState.Connected("k", "203.0.113.99", System.currentTimeMillis()))
+        composeRule.onNodeWithText("203.0.113.99", substring = true)
+            .performScrollTo().assertIsDisplayed()
+        TunnelBus.force(ConnectionState.Disconnected)
+    }
+
+    @Test
     fun rotationAndRecreationKeepState() {
         launch()
         login()

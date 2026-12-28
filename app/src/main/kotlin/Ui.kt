@@ -348,6 +348,7 @@ private fun statusText(strings: Strings, connection: ConnectionState): String =
         is ConnectionState.Connecting -> strings.connecting
         is ConnectionState.Probing -> strings.probing
         is ConnectionState.Disconnecting -> strings.disconnecting
+        is ConnectionState.Reconnecting -> strings.reconnecting
         is ConnectionState.Failed -> strings.failed
         is ConnectionState.Disconnected -> strings.disconnected
     }
@@ -617,7 +618,8 @@ private fun ConnectButton(
     val connected = connection is ConnectionState.Connected
     val busy = connection is ConnectionState.Connecting ||
         connection is ConnectionState.Probing ||
-        connection is ConnectionState.Disconnecting
+        connection is ConnectionState.Disconnecting ||
+        connection is ConnectionState.Reconnecting
     val context = LocalContext.current
     // Respect the system animator scale (reduced motion): no pulse,
     // no flash, icons simply swap.

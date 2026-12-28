@@ -44,7 +44,14 @@ font, real country flags.
   fixed for the whole session (no urltest group), so the exit IP
   cannot change mid-connection and long-lived sessions (Telegram,
   uploads) are never interrupted by a host switch. "Connected" is
-  only shown after that probe returns a public IP.
+  only shown after that probe returns a public IP. A watchdog then
+  probes the same pinned host every 30s (fresh CONNECT+TLS, existing
+  connections untouched): if Windscribe rotates the exit IP
+  server-side the displayed IP updates in place; if two probes in a
+  row fail the tunnel is declared dead and reconnected to the same
+  pinned host with backoff (max 5 attempts, "reconnecting" shown),
+  never a false "Connected". TCP keepalive (30s) on the proxy
+  outbound keeps idle connections and their NAT mapping alive.
 - Performance (beta.7): TUN stack `mixed` (kernel TCP + gVisor UDP,
   sing-box's recommended stack) instead of pure gVisor, TUN MTU 1400
   instead of 9000, no sniff rule (routing needs no sniffed metadata),

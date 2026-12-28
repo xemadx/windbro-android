@@ -157,10 +157,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             store.appendDiagnostic(
                 "connected ${pending.centerKey} host=${chosen.hostname} ip=$publicIp"
             )
+            val sinceMs = System.currentTimeMillis()
             TunnelBus.transition(
-                ConnectionState.Connected(pending.centerKey, publicIp, System.currentTimeMillis())
+                ConnectionState.Connected(pending.centerKey, publicIp, sinceMs)
             )
             startForegroundWithNotification(pending.centerTitle)
+            startWatchdog(pending, chosen, publicIp, sinceMs, gen)
         } catch (e: Exception) {
             if (gen != generation) return
             store.appendDiagnostic("connect failed: ${e.javaClass.simpleName} ${e.message}")
@@ -273,6 +275,136 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     Redact.text(e.message ?: "").take(120),
             )
         }
+    }
+
+
+    /**
+     * Connection watchdog: every 30s a light probe through the SAME
+     * pinned host (fresh CONNECT+TLS; existing app connections are
+     * untouched and the host never switches).
+     * - Same exit IP: healthy.
+     * - Different exit IP: Windscribe rotated it server-side; update
+     *   the displayed IP, keep the tunnel up.
+     * - Two consecutive probe failures: the tunnel is dead even if it
+     *   still looks connected — reconnect to the same pinned host
+     *   with backoff (max 5 attempts), showing Reconnecting, and
+     *   only then report Failed honestly. Never a false Connected.
+     */
+    private fun startWatchdog(
+        pending: PendingConfig.Config,
+        host: SingBoxConfig.ResolvedHost,
+        initialIp: String,
+        sinceMs: Long,
+        gen: Int,
+    ) {
+        val auth = android.util.Base64.encodeToString(
+            "${pending.creds.username}:${pending.creds.password}"
+                .toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP,
+        )
+        Thread {
+            val store = Store(this)
+            var currentIp = initialIp
+            var failures = 0
+            while (gen == generation) {
+                Thread.sleep(WatchdogPolicy.PROBE_INTERVAL_MS)
+                if (gen != generation) break
+                if (TunnelBus.state.value !is ConnectionState.Connected) break
+                var probe = probeOne(host, auth)
+                if (probe.publicIp == null) {
+                    failures++
+                    if (WatchdogPolicy.decide(null, currentIp, failures) ==
+                        WatchdogPolicy.Action.CONFIRM_FAILURE
+                    ) {
+                        Thread.sleep(WatchdogPolicy.CONFIRM_DELAY_MS)
+                        if (gen != generation) break
+                        probe = probeOne(host, auth)
+                        if (probe.publicIp == null) failures++
+                    }
+                } else {
+                    failures = 0
+                }
+                when (WatchdogPolicy.decide(probe.publicIp, currentIp, failures)) {
+                    WatchdogPolicy.Action.HEALTHY -> Unit
+                    WatchdogPolicy.Action.UPDATE_IP -> {
+                        val newIp = probe.publicIp!!
+                        store.appendDiagnostic(
+                            "watchdog: exit IP changed $currentIp -> $newIp " +
+                                "via pinned host ${host.hostname}"
+                        )
+                        currentIp = newIp
+                        TunnelBus.transition(
+                            ConnectionState.Connected(pending.centerKey, newIp, sinceMs)
+                        )
+                    }
+                    WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
+                    WatchdogPolicy.Action.RECONNECT -> {
+                        val recoveredIp = reconnectSameHost(pending, host, auth, gen)
+                        if (gen != generation) break
+                        if (recoveredIp == null) break // Failed already reported
+                        currentIp = recoveredIp
+                        failures = 0
+                        TunnelBus.transition(
+                            ConnectionState.Connected(pending.centerKey, recoveredIp, sinceMs)
+                        )
+                    }
+                }
+            }
+        }.apply { isDaemon = true; name = "badban-watchdog" }.start()
+    }
+
+    /** Reconnects to the same pinned host only. Returns the (possibly
+     *  same) exit IP, or null after reporting Failed. */
+    private fun reconnectSameHost(
+        pending: PendingConfig.Config,
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        gen: Int,
+    ): String? {
+        val store = Store(this)
+        for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
+            if (gen != generation) return null
+            TunnelBus.transition(ConnectionState.Reconnecting(pending.centerKey, attempt))
+            store.appendDiagnostic(
+                "watchdog: tunnel dead, reconnect attempt $attempt to pinned ${host.hostname}"
+            )
+            runCatching { server?.closeService() }
+            Thread.sleep(WatchdogPolicy.backoffMs(attempt))
+            if (gen != generation) return null
+            val probe = probeOne(host, auth)
+            val ip = probe.publicIp ?: continue
+            val started = runCatching {
+                if (server == null) {
+                    server = Libbox.newCommandServer(this, this).also { it.start() }
+                }
+                val config = SingBoxConfig.build(
+                    hosts = listOf(host),
+                    creds = pending.creds,
+                    allowLan = pending.allowLan,
+                    logPath = store.engineLogFile().absolutePath,
+                    cachePath = store.cacheFile().absolutePath,
+                )
+                server!!.startOrReloadService(config.toString(), OverrideOptions())
+            }.isSuccess
+            if (started) {
+                store.appendDiagnostic(
+                    "watchdog: reconnected to ${host.hostname} ip=$ip attempt=$attempt"
+                )
+                return ip
+            }
+        }
+        if (gen == generation) {
+            store.appendDiagnostic("watchdog: reconnect failed after " +
+                "${WatchdogPolicy.MAX_RECONNECT_ATTEMPTS} attempts to ${host.hostname}")
+            worker.execute { shutdown(toDisconnected = false) }
+            TunnelBus.force(
+                ConnectionState.Failed(
+                    pending.centerKey,
+                    "اتصال قطع شد و اتصال مجدد به همان سرور هم موفق نبود؛ دوباره وصل شو",
+                )
+            )
+        }
+        return null
     }
 
     private fun shutdown(toDisconnected: Boolean) {

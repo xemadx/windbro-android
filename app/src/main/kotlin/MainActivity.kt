@@ -48,7 +48,8 @@ class MainActivity : ComponentActivity() {
                         when (connection) {
                             is ConnectionState.Connected,
                             is ConnectionState.Connecting,
-                            is ConnectionState.Probing -> vm.disconnect()
+                            is ConnectionState.Probing,
+                            is ConnectionState.Reconnecting -> vm.disconnect()
                             else -> {
                                 if (!fakeMode && Build.VERSION.SDK_INT >= 33 &&
                                     ContextCompat.checkSelfPermission(

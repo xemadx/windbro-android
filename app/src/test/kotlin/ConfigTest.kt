@@ -44,6 +44,8 @@ class ConfigTest {
         }
         assertEquals(1, proxyOutbounds.size)
         assertEquals(443, proxyOutbounds[0].getInt("server_port"))
+        // Keepalive pins idle proxy connections / NAT mapping.
+        assertEquals("30s", proxyOutbounds[0].getString("tcp_keep_alive"))
         // No sniff rule: routing consumes no sniffed metadata.
         assertFalse(text.contains("\"action\":\"sniff\""))
         assertTrue(text.contains("hijack-dns"))

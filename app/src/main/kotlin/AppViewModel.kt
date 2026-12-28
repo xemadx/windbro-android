@@ -222,7 +222,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         val session = state.session ?: return false
         val conn = connection.value
         if (conn is ConnectionState.Connecting || conn is ConnectionState.Probing ||
-            conn is ConnectionState.Disconnecting
+            conn is ConnectionState.Disconnecting || conn is ConnectionState.Reconnecting
         ) return false
         if (needsPermission) return true
         if (!actionInFlight.compareAndSet(false, true)) return false
@@ -265,6 +265,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             is ConnectionState.Connecting -> conn.centerKey
             is ConnectionState.Probing -> conn.centerKey
             is ConnectionState.Failed -> conn.centerKey
+            is ConnectionState.Reconnecting -> conn.centerKey
             else -> null
         }
         if (!TunnelBus.transition(ConnectionState.Disconnecting(key))) {

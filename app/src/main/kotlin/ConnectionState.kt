@@ -7,6 +7,8 @@ sealed interface ConnectionState {
     data class Connecting(val centerKey: String) : ConnectionState
     data class Probing(val centerKey: String) : ConnectionState
     data class Connected(val centerKey: String, val publicIp: String, val sinceMs: Long) : ConnectionState
+    /** Watchdog confirmed the tunnel died; reconnecting to the SAME pinned host. */
+    data class Reconnecting(val centerKey: String, val attempt: Int) : ConnectionState
     data class Disconnecting(val centerKey: String?) : ConnectionState
     data class Failed(val centerKey: String?, val message: String) : ConnectionState
 }
@@ -23,7 +25,13 @@ object ConnectionTransitions {
                 to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected
         is ConnectionState.Connected ->
             to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected ||
-                to is ConnectionState.Failed || to is ConnectionState.Connecting
+                to is ConnectionState.Failed || to is ConnectionState.Connecting ||
+                // IP update from the watchdog, or watchdog reconnect.
+                to is ConnectionState.Connected || to is ConnectionState.Reconnecting
+        is ConnectionState.Reconnecting ->
+            to is ConnectionState.Connected || to is ConnectionState.Reconnecting ||
+                to is ConnectionState.Failed || to is ConnectionState.Disconnecting ||
+                to is ConnectionState.Disconnected
         is ConnectionState.Disconnecting ->
             to is ConnectionState.Disconnected || to is ConnectionState.Failed
         is ConnectionState.Failed ->
@@ -32,5 +40,5 @@ object ConnectionTransitions {
 
     val ConnectionState.isBusy: Boolean
         get() = this is ConnectionState.Connecting || this is ConnectionState.Probing ||
-            this is ConnectionState.Disconnecting
+            this is ConnectionState.Disconnecting || this is ConnectionState.Reconnecting
 }

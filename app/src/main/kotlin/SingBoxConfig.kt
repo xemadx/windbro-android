@@ -67,6 +67,11 @@ object SingBoxConfig {
                 "username" to creds.username, "password" to creds.password,
                 "tls" to obj("enabled" to true, "server_name" to hostname),
                 "connect_timeout" to "8s",
+                // Keep idle proxy connections (and their NAT mapping)
+                // alive and detect a dead path quickly, so the pinned
+                // host/IP stays stable instead of silently dying.
+                "tcp_keep_alive" to "30s",
+                "tcp_keep_alive_interval" to "10s",
             ))
         }
         outbounds.put(obj("type" to "direct", "tag" to "direct"))
