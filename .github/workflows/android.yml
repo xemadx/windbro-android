@@ -94,8 +94,8 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/WindBro-2.0.0-beta.2-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/WindBro-2.0.0-beta.2-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/WindBro-2.0.0-beta.3-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/WindBro-2.0.0-beta.3-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
           sha256sum WindBro-*.apk | tee SHA256SUMS

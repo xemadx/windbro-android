@@ -119,9 +119,49 @@ class WindBroUiTest {
             ).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot("03-captcha")
+        // Geometry regression (beta.2 bug): the piece must be sized by
+        // the real bitmap scale — 60x70 scene units of a 221x130 scene —
+        // not a fixed square. Assert against the background bounds.
+        val bgBounds = composeRule.onNodeWithTag("captcha_background")
+            .fetchSemanticsNode().boundsInRoot
+        val pieceBounds = composeRule.onNodeWithTag("captcha_piece")
+            .fetchSemanticsNode().boundsInRoot
+        val expectedPieceW = bgBounds.width * 60f / 221f
+        val expectedPieceH = bgBounds.height * 70f / 130f
+        assertTrue(
+            "piece width ${pieceBounds.width} != $expectedPieceW",
+            kotlin.math.abs(pieceBounds.width - expectedPieceW) < 3f,
+        )
+        assertTrue(
+            "piece height ${pieceBounds.height} != $expectedPieceH",
+            kotlin.math.abs(pieceBounds.height - expectedPieceH) < 3f,
+        )
+        assertTrue(
+            "piece top ${pieceBounds.top - bgBounds.top}",
+            kotlin.math.abs(
+                (pieceBounds.top - bgBounds.top) - bgBounds.height * 35f / 130f,
+            ) < 3f,
+        )
+        // Drag the handle so the piece lands on the hole (x0 = 150 of
+        // max 161 scene units), then screenshot the aligned state.
+        val trackBounds = composeRule.onNodeWithTag("captcha_slider_track")
+            .fetchSemanticsNode().boundsInRoot
+        val handleBounds = composeRule.onNodeWithTag("captcha_slider_handle")
+            .fetchSemanticsNode().boundsInRoot
+        val travel = trackBounds.width - handleBounds.width
+        val dragPx = travel * 150f / 161f
         composeRule.onNodeWithTag("captcha_slider_handle").performTouchInput {
-            swipeRight(startX = centerX, endX = centerX + 300f, durationMillis = 400)
+            swipeRight(startX = centerX, endX = centerX + dragPx, durationMillis = 600)
         }
+        composeRule.waitForIdle()
+        val aligned = composeRule.onNodeWithTag("captcha_piece")
+            .fetchSemanticsNode().boundsInRoot
+        val expectedLeft = bgBounds.left + bgBounds.width * 150f / 221f
+        assertTrue(
+            "piece left ${aligned.left} != hole left $expectedLeft",
+            kotlin.math.abs(aligned.left - expectedLeft) < bgBounds.width * 0.03f,
+        )
+        screenshot("03b-captcha-aligned")
         composeRule.onNodeWithTag("captcha_submit").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             composeRule.onAllNodes(

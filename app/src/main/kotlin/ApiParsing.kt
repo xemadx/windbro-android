@@ -27,7 +27,7 @@ object ApiParsing {
             val sliderBytes = Validation.Captcha.decodeImageB64(slider)
                 ?: throw ApiException.InvalidResponse("captcha slider invalid")
             val top = (asLong(cap.opt("top")) ?: 0L).toInt()
-            if (top !in -50..400) throw ApiException.InvalidResponse("captcha top out of bounds")
+            if (top !in -50..2000) throw ApiException.InvalidResponse("captcha top out of bounds")
             CaptchaChallenge(top, bgBytes, sliderBytes)
         }
         val token = when (val t = data.opt("token")) {

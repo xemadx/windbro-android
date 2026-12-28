@@ -58,15 +58,18 @@ object Validation {
 
     object Captcha {
         const val SPACE_WIDTH = 221
+        /** Solution is in original bitmap pixels (x0 / scale), so it can
+         *  exceed the 221-unit scene width when the bitmap is wider. */
+        const val MAX_SOLUTION = 4096
         const val MAX_TRAIL = 50
         const val MAX_IMAGE_B64 = 700_000
         const val MAX_IMAGE_BYTES = 512 * 1024
 
         fun validateSolution(solution: Int, trailX: List<Int>, trailY: List<Int>): Boolean {
-            if (solution !in 0..SPACE_WIDTH) return false
+            if (solution !in 0..MAX_SOLUTION) return false
             if (trailX.size != trailY.size || trailX.size > MAX_TRAIL) return false
             if (trailX.any { it !in 0..SPACE_WIDTH }) return false
-            if (trailY.any { it !in -50..400 }) return false
+            if (trailY.any { it !in -50..2000 }) return false
             return true
         }
 

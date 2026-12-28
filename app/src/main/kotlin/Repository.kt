@@ -96,22 +96,73 @@ class FakeRepository : WindBroRepository {
             hosts = listOf(ProxyHost(host, 10), ProxyHost(host.replace("001", "002"), 5)),
         )
 
+        /**
+         * Realistic captcha fixture, shaped like the real Windscribe
+         * challenge Emad hit on his phone: a 442x260 background with a
+         * dark silhouette hole and a transparent 120x140 piece whose
+         * character sits inside it. The hole is at bitmap x=300,
+         * top=70, so the correct solution is 300 bitmap pixels
+         * (x0 = 150 scene units at scale 0.5). The previous mock used
+         * solid squares, which hid the piece/hole size mismatch.
+         */
         fun mockCaptcha(): CaptchaChallenge {
-            fun png(width: Int, height: Int, color: Int): ByteArray {
-                val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(color)
-                val paint = Paint().apply { this.color = 0xFFFFFFFF.toInt() }
-                canvas.drawCircle(width / 2f, height / 2f, height / 4f, paint)
-                return ByteArrayOutputStream().also {
+            fun silhouette(): android.graphics.Path = android.graphics.Path().apply {
+                // Blob/character silhouette inside a 120x140 box.
+                moveTo(60f, 6f)
+                cubicTo(92f, 6f, 108f, 30f, 104f, 58f)
+                cubicTo(118f, 74f, 116f, 104f, 96f, 118f)
+                cubicTo(88f, 132f, 70f, 138f, 54f, 132f)
+                cubicTo(30f, 138f, 10f, 120f, 14f, 94f)
+                cubicTo(4f, 70f, 14f, 44f, 34f, 34f)
+                cubicTo(38f, 16f, 46f, 6f, 60f, 6f)
+                close()
+            }
+            fun png(bitmap: Bitmap): ByteArray =
+                ByteArrayOutputStream().also {
                     bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
                 }.toByteArray()
+
+            val bg = Bitmap.createBitmap(442, 260, Bitmap.Config.ARGB_8888)
+            Canvas(bg).apply {
+                drawColor(0xFFB8BCC2.toInt())
+                val ground = Paint().apply { color = 0xFF8E939B.toInt() }
+                drawRect(0f, 150f, 442f, 260f, ground)
+                val line = Paint().apply {
+                    color = 0xFF22262B.toInt(); strokeWidth = 3f
+                }
+                drawLine(0f, 150f, 442f, 150f, line)
+                save()
+                translate(300f, 70f)
+                val hole = Paint().apply {
+                    color = 0xFF4A4F57.toInt(); isAntiAlias = true
+                }
+                drawPath(silhouette(), hole)
+                val dash = Paint().apply {
+                    color = 0xFF22262B.toInt(); style = Paint.Style.STROKE
+                    strokeWidth = 2f; isAntiAlias = true
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f, 5f), 0f)
+                }
+                drawPath(silhouette(), dash)
+                restore()
             }
-            return CaptchaChallenge(
-                top = 80,
-                background = png(442, 240, 0xFF1B2740.toInt()),
-                slider = png(80, 80, 0xFF2DD4BF.toInt()),
-            )
+            val piece = Bitmap.createBitmap(120, 140, Bitmap.Config.ARGB_8888)
+            Canvas(piece).apply {
+                val body = Paint().apply {
+                    color = 0xFF2DD4BF.toInt(); isAntiAlias = true
+                }
+                drawPath(silhouette(), body)
+                val dark = Paint().apply {
+                    color = 0xFF10222B.toInt(); isAntiAlias = true
+                }
+                drawCircle(48f, 52f, 6f, dark)
+                drawCircle(74f, 52f, 6f, dark)
+                val mouth = Paint().apply {
+                    color = 0xFF10222B.toInt(); style = Paint.Style.STROKE
+                    strokeWidth = 4f; isAntiAlias = true
+                }
+                drawArc(44f, 62f, 80f, 92f, 15f, 150f, false, mouth)
+            }
+            return CaptchaChallenge(top = 70, background = png(bg), slider = png(piece))
         }
     }
 }
