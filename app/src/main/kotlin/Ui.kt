@@ -645,7 +645,7 @@ private fun ConnectButton(
             flash = show
             // Icon swap itself is not motion; keep it readable even
             // with reduced motion (emulator disables animations).
-            delay(1_400)
+            delay(2_000)
             if (flash == show) flash = null
         }
     }
@@ -731,11 +731,20 @@ private fun ConnectButton(
             contentAlignment = Alignment.Center,
         ) {
             when {
-                flash != null -> Icon(
-                    if (flash == true) Icons.Filled.Check else Icons.Filled.Close,
-                    contentDescription = if (flash == true) "connected check" else "disconnected cross",
+                flash == false -> Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "disconnected cross",
                     modifier = Modifier.size(76.dp).scale(flashScale)
-                        .testTag(if (flash == true) "connected_check" else "disconnected_cross"),
+                        .testTag("disconnected_cross"),
+                    tint = Color.White,
+                )
+                connected -> Icon(
+                    // The check stays while connected; the green halo
+                    // flash around it is the one-shot part.
+                    Icons.Filled.Check,
+                    contentDescription = "connected check",
+                    modifier = Modifier.size(76.dp).scale(flashScale)
+                        .testTag("connected_check"),
                     tint = Color.White,
                 )
                 busy -> CircularProgressIndicator(

@@ -234,6 +234,11 @@ class WindBroUiTest {
             TunnelBus.state.value is ConnectionState.Disconnected
         }
         // Red cross flash right after disconnecting.
+        composeRule.waitUntil(timeoutMillis = 3_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("disconnected_cross")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("disconnected_cross").assertIsDisplayed()
         screenshot("08-main-after-disconnect")
     }
