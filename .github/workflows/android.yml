@@ -214,7 +214,7 @@ jobs:
         run: |
           ls -R dist evidence || true
           mkdir -p release-assets
-          cp dist/Babban-*.apk release-assets/
+          cp dist/Badban-*.apk release-assets/
           cp dist/SHA256SUMS release-assets/
           cp dist/libbox.aar.sha256 release-assets/ || true
           find evidence -name "*.png" -exec cp {} release-assets/ \; || true
