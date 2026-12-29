@@ -81,8 +81,10 @@ class TunnelTrafficTest {
     private fun freshHost(): String = "t${System.nanoTime()}.example.test"
 
     private fun shell(command: String): String = runCatching {
-        InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand(command).use { it.readBytes().decodeToString() }
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
+            .use { it.readBytes().decodeToString() }
     }.getOrDefault("")
 
     @Test fun otherAppTrafficFlowsThroughTunnel() {
