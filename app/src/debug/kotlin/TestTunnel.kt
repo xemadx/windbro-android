@@ -6,7 +6,6 @@ import android.content.Intent
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
-import java.io.BufferedInputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
@@ -82,7 +81,9 @@ object MockProxy {
     private fun handle(client: Socket) {
         try {
             client.soTimeout = 15_000
-            val input = BufferedInputStream(client.getInputStream())
+            // No buffering: byte-wise header reads must not prefetch the
+            // TLS ClientHello that the layered SSLSocket will read.
+            val input = client.getInputStream()
             val headers = readHeaders(input)
             val requestLine = headers.lineSequence().firstOrNull() ?: return
             val parts = requestLine.split(" ")
@@ -116,7 +117,7 @@ object MockProxy {
                 "Content-Length: ${body.length}\r\nConnection: close\r\n\r\n$body"
             if (targetPort == 443) {
                 val ssl = serverSslContext().socketFactory
-                    .createSocket(client, input, true) as SSLSocket
+                    .createSocket(client, host, targetPort, true) as SSLSocket
                 ssl.useClientMode = false
                 ssl.soTimeout = 15_000
                 ssl.startHandshake()
