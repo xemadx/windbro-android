@@ -36,18 +36,20 @@ class ProbeActivity : Activity() {
     }
 
     private fun runChecks(host: String, httpsHost: String): String {
-        val out = StringBuilder()
+        // Compact one-line summary: full HTTP responses made the
+        // logcat line long enough to be truncated when the test
+        // reads it back through a shell command.
         val fakeIp = resolveFakeIp(host)
-        out.append("DNS=").append(fakeIp.hostAddress).append('\n')
-        out.append("HTTP=").append(httpGet(fakeIp, 80, host).replace('\n', ' '))
-            .append('\n')
+        val http = httpGet(fakeIp, 80, host)
         val httpsFakeIp = resolveFakeIp(httpsHost)
-        out.append("HTTPS_DNS=").append(httpsFakeIp.hostAddress).append('\n')
-        out.append("HTTPS=").append(httpsGet(httpsFakeIp, httpsHost).replace('\n', ' '))
-            .append('\n')
+        val https = httpsGet(httpsFakeIp, httpsHost)
         val direct = httpGet(InetAddress.getByName("203.0.113.10"), 80, "203.0.113.10")
-        out.append("DIRECT=").append(direct.replace('\n', ' '))
-        return out.toString()
+        fun marker(response: String): String =
+            response.substringAfter("BADBAN-TUNNEL-OK ", "MISSING")
+                .lineSequence().first().trim()
+        return "DNS=${fakeIp.hostAddress} HTTP=${marker(http)} " +
+            "HTTPS_DNS=${httpsFakeIp.hostAddress} HTTPS=${marker(https)} " +
+            "DIRECT=${marker(direct)}"
     }
 
     private fun resolveFakeIp(host: String): InetAddress {

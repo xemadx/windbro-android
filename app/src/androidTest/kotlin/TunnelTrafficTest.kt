@@ -166,11 +166,11 @@ class TunnelTrafficTest {
             // the host on failure. Poll logcat for this attempt.
             val attemptDeadline = System.currentTimeMillis() + 30_000
             while (System.currentTimeMillis() < attemptDeadline) {
-                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val log = shell("logcat -d -t 20 -s BadbanProbe:I *:S")
                 val line = log.lineSequence().lastOrNull { it.contains(host) }
                 if (line != null) {
                     lastResult = line
-                    if (line.contains("BADBAN-TUNNEL-OK") &&
+                    if (line.contains("HTTP=CONNECT=") &&
                         line.contains("CONNECT=$host:80") &&
                         line.contains("AUTH=true") &&
                         line.contains("CONNECT=$httpsHost:443") &&
