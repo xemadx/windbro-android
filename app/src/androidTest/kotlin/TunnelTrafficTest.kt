@@ -137,6 +137,11 @@ class TunnelTrafficTest {
             TunnelBus.state.value is ConnectionState.Connected,
         )
 
+        // Clear logcat so the filtered readback stays small: the
+        // shell-command output is truncated when it grows large,
+        // and `logcat -t N` counts unfiltered lines, so a filtered
+        // tail can miss the probe line entirely (both seen in CI).
+        shell("logcat -c")
         val deadline = System.currentTimeMillis() + 120_000
         var lastResult: String? = null
         while (System.currentTimeMillis() < deadline) {
@@ -166,7 +171,7 @@ class TunnelTrafficTest {
             // the host on failure. Poll logcat for this attempt.
             val attemptDeadline = System.currentTimeMillis() + 30_000
             while (System.currentTimeMillis() < attemptDeadline) {
-                val log = shell("logcat -d -t 20 -s BadbanProbe:I *:S")
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
                 val line = log.lineSequence().lastOrNull { it.contains(host) }
                 if (line != null) {
                     lastResult = line
