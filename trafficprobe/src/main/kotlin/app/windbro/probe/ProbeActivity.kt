@@ -1,7 +1,6 @@
 package app.windbro.probe
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -29,17 +28,9 @@ class ProbeActivity : Activity() {
         Thread {
             val result = runCatching { runChecks(host, httpsHost) }
                 .getOrElse { "ERROR ${it.javaClass.simpleName}: ${it.message}" }
-            Log.i("BadbanProbe", result)
-            sendBroadcast(
-                Intent(ACTION_RESULT)
-                    .setComponent(
-                        ComponentName(
-                            "app.windbro.test",
-                            "app.windbro.ProbeResultReceiver",
-                        )
-                    )
-                    .putExtra(EXTRA_RESULT, result)
-            )
+            // One log line; the test reads it via shell logcat
+            // (broadcasts to the test package are AppsFilter-blocked).
+            Log.i("BadbanProbe", result.replace('\n', ' '))
             runOnUiThread { finish() }
         }.apply { isDaemon = true }.start()
     }

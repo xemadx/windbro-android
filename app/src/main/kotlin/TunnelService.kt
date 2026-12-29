@@ -210,6 +210,10 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             store.appendDiagnostic(
                 "connected ${pending.centerKey} host=${chosen.hostname} ip=$publicIp"
             )
+            android.util.Log.i(
+                "BadbanTunnel",
+                "engine started center=${pending.centerKey} host=${chosen.hostname}",
+            )
             val sinceMs = System.currentTimeMillis()
             TunnelBus.transition(
                 ConnectionState.Connected(pending.centerKey, publicIp, sinceMs)
@@ -221,6 +225,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         } catch (e: Exception) {
             if (!TunnelBus.isCurrent(gen)) return
             store.appendDiagnostic("connect failed: ${e.javaClass.simpleName} ${e.message}")
+            android.util.Log.e(
+                "BadbanTunnel",
+                "connect failed: ${e.javaClass.simpleName}: " +
+                    Redact.text(e.message ?: ""),
+            )
             shutdown(toDisconnected = false)
             if (TunnelBus.isCurrent(gen)) {
                 TunnelBus.force(
@@ -595,6 +604,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         builder.addDisallowedApplication(packageName)
         runCatching { tun?.close() }
         tun = builder.establish() ?: error("VPN permission missing")
+        android.util.Log.i("BadbanTunnel", "TUN established fd=${tun!!.fd}")
         return tun!!.fd
     }
 

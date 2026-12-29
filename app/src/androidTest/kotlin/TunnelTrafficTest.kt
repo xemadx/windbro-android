@@ -1,6 +1,5 @@
 package app.windbro
 
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -14,33 +13,6 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-
-/** Receives the trafficprobe helper app's result broadcast. */
-class ProbeResultReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        ProbeResult.deliver(intent.getStringExtra("result") ?: "")
-    }
-}
-
-object ProbeResult {
-    @Volatile private var latch = CountDownLatch(1)
-    @Volatile private var value: String? = null
-
-    fun reset() {
-        value = null
-        latch = CountDownLatch(1)
-    }
-
-    fun deliver(result: String) {
-        value = result
-        latch.countDown()
-    }
-
-    fun await(timeoutMs: Long): String? =
-        if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) value else null
-}
 
 /**
  * Real-traffic tunnel test (beta.10 regression test for the beta.9
@@ -52,8 +24,9 @@ object ProbeResult {
  * VPN, so its own sockets would bypass the TUN and prove nothing
  * (verified in CI: DNS answered NXDOMAIN by the real resolver).
  * Instead the separate trafficprobe package (own UID, inside the
- * VPN) performs DNS + HTTP + HTTPS + direct-IP requests and
- * broadcasts the raw results back for assertion. The in-app probe
+ * VPN) performs DNS + HTTP + HTTPS + direct-IP requests and logs
+ * the raw results (BadbanProbe tag) for assertion via shell logcat.
+ * The in-app probe
  * succeeding is NOT enough — it did in beta.9 while all app TCP
  * hung in the mixed stack.
  *
@@ -107,13 +80,34 @@ class TunnelTrafficTest {
      *  mask a broken DNS path. */
     private fun freshHost(): String = "t${System.nanoTime()}.example.test"
 
+    private fun shell(command: String): String = runCatching {
+        InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command).use { it.readBytes().decodeToString() }
+    }.getOrDefault("")
+
     @Test fun otherAppTrafficFlowsThroughTunnel() {
+        // The engine must actually reach Connected first; if it
+        // fails, surface the exact state instead of timing out on DNS.
+        val connectDeadline = System.currentTimeMillis() + 60_000
+        while (System.currentTimeMillis() < connectDeadline) {
+            when (val state = TunnelBus.state.value) {
+                is ConnectionState.Connected -> break
+                is ConnectionState.Failed ->
+                    fail("tunnel engine failed to start: ${state.message}")
+                else -> Thread.sleep(500)
+            }
+            if (TunnelBus.state.value is ConnectionState.Connected) break
+        }
+        assertTrue(
+            "tunnel did not reach Connected, state=${TunnelBus.state.value}",
+            TunnelBus.state.value is ConnectionState.Connected,
+        )
+
         val deadline = System.currentTimeMillis() + 120_000
         var lastResult: String? = null
         while (System.currentTimeMillis() < deadline) {
             val host = freshHost()
             val httpsHost = freshHost()
-            ProbeResult.reset()
             val launched = runCatching {
                 context.startActivity(
                     Intent("app.windbro.probe.RUN")
@@ -133,20 +127,27 @@ class TunnelTrafficTest {
                 Thread.sleep(3_000)
                 continue
             }
-            val result = ProbeResult.await(30_000)
-            lastResult = result
-            if (result != null &&
-                result.contains("BADBAN-TUNNEL-OK") &&
-                result.contains("CONNECT=$host:80") &&
-                result.contains("AUTH=true") &&
-                result.contains("CONNECT=$httpsHost:443") &&
-                result.contains("CONNECT=203.0.113.10:80")
-            ) {
-                // DNS fake-IP + HTTP + HTTPS + direct-IP all travelled
-                // TUN -> sing-box -> CONNECT through the mock proxy,
-                // from another app's UID.
-                assertTrue(result.contains("DNS=198."))
-                return
+            // Probe logs one BadbanProbe line containing both hosts'
+            // CONNECT authorities on success, or an ERROR line naming
+            // the host on failure. Poll logcat for this attempt.
+            val attemptDeadline = System.currentTimeMillis() + 30_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("BADBAN-TUNNEL-OK") &&
+                        line.contains("CONNECT=$host:80") &&
+                        line.contains("AUTH=true") &&
+                        line.contains("CONNECT=$httpsHost:443") &&
+                        line.contains("CONNECT=203.0.113.10:80") &&
+                        line.contains("DNS=198.")
+                    ) {
+                        return // DNS+HTTP+HTTPS+direct-IP via TUN+proxy
+                    }
+                    break // this attempt finished (with an error); retry
+                }
+                Thread.sleep(1_000)
             }
             Thread.sleep(3_000)
         }
