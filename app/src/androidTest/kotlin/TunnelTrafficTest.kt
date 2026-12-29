@@ -7,6 +7,9 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -63,6 +66,34 @@ class TunnelTrafficTest {
         shell("appops set app.windbro ACTIVATE_VPN allow")
         val grant = shell("appops get app.windbro ACTIVATE_VPN")
         assertTrue("VPN app-op grant failed: $grant", grant.contains("allow"))
+        // Android 14: the app-op alone is not consent — establish()
+        // still returns null ("VPN permission missing" in CI) until
+        // the user confirms the system VPN dialog once. Drive that
+        // dialog with UiAutomator, exactly like a user tapping OK.
+        val prepare = android.net.VpnService.prepare(context)
+        if (prepare != null) {
+            context.startActivity(
+                prepare.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            val device = UiDevice.getInstance(
+                InstrumentationRegistry.getInstrumentation()
+            )
+            val ok = device.wait(
+                Until.findObject(By.text("OK")), 15_000
+            ) ?: device.wait(Until.findObject(By.text("Allow")), 5_000)
+            assertTrue("VPN consent dialog OK button not found", ok != null)
+            ok!!.click()
+            val consentDeadline = System.currentTimeMillis() + 15_000
+            while (android.net.VpnService.prepare(context) != null &&
+                System.currentTimeMillis() < consentDeadline
+            ) {
+                Thread.sleep(500)
+            }
+            assertTrue(
+                "VPN consent still missing after dialog",
+                android.net.VpnService.prepare(context) == null,
+            )
+        }
         // Keep the app in the foreground so starting the VPN
         // foreground service from the debug receiver is allowed
         // (background FGS starts are restricted on Android 12+).
