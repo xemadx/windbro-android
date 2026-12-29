@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Instrumented-test only: receives results from the trafficprobe
+     helper app (separate UID, inside the VPN). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".ProbeResultReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="app.windbro.probe.RESULT" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

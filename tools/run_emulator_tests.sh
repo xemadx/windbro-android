@@ -33,6 +33,11 @@ else
   echo "installDebug failed; skipping QS tile screenshot"
 fi
 
+# Install the trafficprobe helper app (separate UID = genuine other
+# app inside the VPN) for the real-traffic tunnel test.
+gradle :trafficprobe:assembleDebug --stacktrace || exit 1
+adb install -r trafficprobe/build/outputs/apk/debug/trafficprobe-debug.apk || exit 1
+
 # Pre-grant VPN permission so the real-traffic tunnel test
 # (TunnelTrafficTest) can establish the TUN without a consent dialog.
 adb shell appops set app.windbro ACTIVATE_VPN allow || true

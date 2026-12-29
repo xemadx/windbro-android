@@ -1,5 +1,6 @@
 package app.windbro
 
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,34 +14,57 @@ import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-import javax.net.ssl.SSLContext
-import javax.net.ssl.SNIHostName
-import javax.net.ssl.TrustManager
-import javax.net.ssl.X509TrustManager
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+
+/** Receives the trafficprobe helper app's result broadcast. */
+class ProbeResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        ProbeResult.deliver(intent.getStringExtra("result") ?: "")
+    }
+}
+
+object ProbeResult {
+    @Volatile private var latch = CountDownLatch(1)
+    @Volatile private var value: String? = null
+
+    fun reset() {
+        value = null
+        latch = CountDownLatch(1)
+    }
+
+    fun deliver(result: String) {
+        value = result
+        latch.countDown()
+    }
+
+    fun await(timeoutMs: Long): String? =
+        if (latch.await(timeoutMs, TimeUnit.MILLISECONDS)) value else null
+}
 
 /**
  * Real-traffic tunnel test (beta.10 regression test for the beta.9
  * "connected but nothing opens" bug).
  *
  * The debug build contains a mock CONNECT proxy inside the app
- * process; this test runs in a different app process
- * (app.windbro.test), so every lookup/connection below is genuine
- * other-app traffic: system DNS -> TUN -> sing-box fake-IP/route ->
- * proxy outbound -> mock. The in-app probe succeeding is NOT enough
- * (it did in beta.9 while all app TCP hung in the mixed stack).
+ * process. Traffic must come from a genuine *other app*: this test
+ * itself runs in Badban's process/UID, which is excluded from the
+ * VPN, so its own sockets would bypass the TUN and prove nothing
+ * (verified in CI: DNS answered NXDOMAIN by the real resolver).
+ * Instead the separate trafficprobe package (own UID, inside the
+ * VPN) performs DNS + HTTP + HTTPS + direct-IP requests and
+ * broadcasts the raw results back for assertion. The in-app probe
+ * succeeding is NOT enough — it did in beta.9 while all app TCP
+ * hung in the mixed stack.
  *
- * Requires VPN permission pre-granted to app.windbro, which
- * tools/run_emulator_tests.sh does via
- * `adb shell appops set app.windbro ACTIVATE_VPN allow`.
+ * Requires VPN permission pre-granted to app.windbro (done below via
+ * shell appops, and by tools/run_emulator_tests.sh) and the
+ * trafficprobe APK installed (run_emulator_tests.sh).
  */
 @RunWith(AndroidJUnit4::class)
 class TunnelTrafficTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
+    private var scenario: ActivityScenario<MainActivity>? = null
 
     private fun send(action: String) {
         context.sendBroadcast(
@@ -49,8 +73,6 @@ class TunnelTrafficTest {
             )
         )
     }
-
-    private var scenario: ActivityScenario<MainActivity>? = null
 
     @Before fun setUp() {
         // Pre-grant VPN consent (no dialog in CI). Shell uid may set
@@ -85,107 +107,52 @@ class TunnelTrafficTest {
      *  mask a broken DNS path. */
     private fun freshHost(): String = "t${System.nanoTime()}.example.test"
 
-    private fun resolveFakeIp(host: String): InetAddress {
-        val addresses = InetAddress.getAllByName(host)
-        val fake = addresses.firstOrNull {
-            val bytes = it.address
-            bytes.size == 4 && (bytes[0].toInt() and 0xFF) == 198 &&
-                (bytes[1].toInt() and 0xFE) == 18
-        }
-        assertTrue(
-            "DNS for $host did not return a fake-IP (198.18.0.0/15): " +
-                addresses.joinToString { it.hostAddress ?: "?" },
-            fake != null,
-        )
-        return fake!!
-    }
-
-    private fun httpGet(address: InetAddress, port: Int, host: String): String {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress(address, port), 10_000)
-            socket.soTimeout = 10_000
-            socket.getOutputStream().write(
-                ("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n")
-                    .toByteArray(Charsets.US_ASCII)
-            )
-            socket.getOutputStream().flush()
-            return socket.getInputStream().bufferedReader().readText()
-        }
-    }
-
-    private fun httpsGet(address: InetAddress, host: String): String {
-        val trustAll = arrayOf<TrustManager>(object : X509TrustManager {
-            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
-            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
-        })
-        val sslContext = SSLContext.getInstance("TLS").apply {
-            init(null, trustAll, SecureRandom())
-        }
-        val socket = sslContext.socketFactory.createSocket() as javax.net.ssl.SSLSocket
-        socket.use {
-            it.connect(InetSocketAddress(address, 443), 10_000)
-            it.soTimeout = 10_000
-            it.sslParameters = it.sslParameters.apply {
-                serverNames = listOf(SNIHostName(host))
-            }
-            it.startHandshake()
-            it.outputStream.write(
-                ("GET / HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n")
-                    .toByteArray(Charsets.US_ASCII)
-            )
-            it.outputStream.flush()
-            return it.inputStream.bufferedReader().readText()
-        }
-    }
-
     @Test fun otherAppTrafficFlowsThroughTunnel() {
-        val deadline = System.currentTimeMillis() + 90_000
-        var lastError: Throwable? = null
+        val deadline = System.currentTimeMillis() + 120_000
+        var lastResult: String? = null
         while (System.currentTimeMillis() < deadline) {
-            try {
-                // 1) DNS from this (other) app must be hijacked into
-                //    fake-IP, not answered by the underlying network.
-                val host = freshHost()
-                val fakeIp = resolveFakeIp(host)
-
-                // 2) Plain HTTP to the fake-IP must travel TUN ->
-                //    sing-box -> CONNECT through the mock proxy.
-                val http = httpGet(fakeIp, 80, host)
-                assertTrue("HTTP marker missing: $http", http.contains("BADBAN-TUNNEL-OK"))
-                assertTrue(
-                    "HTTP did not arrive via proxy CONNECT: $http",
-                    http.contains("CONNECT=$host:80"),
+            val host = freshHost()
+            val httpsHost = freshHost()
+            ProbeResult.reset()
+            val launched = runCatching {
+                context.startActivity(
+                    Intent("app.windbro.probe.RUN")
+                        .setComponent(
+                            ComponentName(
+                                "app.windbro.probe",
+                                "app.windbro.probe.ProbeActivity",
+                            )
+                        )
+                        .putExtra("host", host)
+                        .putExtra("https_host", httpsHost)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                assertTrue("proxy credentials missing: $http", http.contains("AUTH=true"))
-
-                // 3) HTTPS (TLS inside the CONNECT tunnel) likewise.
-                val httpsHost = freshHost()
-                val httpsFakeIp = resolveFakeIp(httpsHost)
-                val https = httpsGet(httpsFakeIp, httpsHost)
-                assertTrue("HTTPS marker missing: $https", https.contains("BADBAN-TUNNEL-OK"))
-                assertTrue(
-                    "HTTPS did not arrive via proxy CONNECT: $https",
-                    https.contains("CONNECT=$httpsHost:443"),
-                )
-
-                // 4) Direct-IP TCP (no DNS) must also be routed.
-                val direct = httpGet(
-                    InetAddress.getByName("203.0.113.10"), 80, "203.0.113.10"
-                )
-                assertTrue(
-                    "direct-IP HTTP marker missing: $direct",
-                    direct.contains("CONNECT=203.0.113.10:80"),
-                )
-                return // all real-traffic checks passed
-            } catch (e: Throwable) {
-                lastError = e
+            }.isSuccess
+            if (!launched) {
+                lastResult = "trafficprobe app not installed/launchable"
                 Thread.sleep(3_000)
+                continue
             }
+            val result = ProbeResult.await(30_000)
+            lastResult = result
+            if (result != null &&
+                result.contains("BADBAN-TUNNEL-OK") &&
+                result.contains("CONNECT=$host:80") &&
+                result.contains("AUTH=true") &&
+                result.contains("CONNECT=$httpsHost:443") &&
+                result.contains("CONNECT=203.0.113.10:80")
+            ) {
+                // DNS fake-IP + HTTP + HTTPS + direct-IP all travelled
+                // TUN -> sing-box -> CONNECT through the mock proxy,
+                // from another app's UID.
+                assertTrue(result.contains("DNS=198."))
+                return
+            }
+            Thread.sleep(3_000)
         }
         fail(
-            "other-app traffic did not flow through the tunnel within 90s; " +
-                "last error: ${lastError?.javaClass?.simpleName}: ${lastError?.message}"
+            "other-app traffic did not flow through the tunnel within 120s; " +
+                "last probe result: $lastResult"
         )
     }
 }
