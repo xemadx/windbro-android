@@ -29,9 +29,14 @@ class ConfigTest {
         assertEquals(1, config.getJSONArray("inbounds").length())
         val tun = config.getJSONArray("inbounds").getJSONObject(0)
         assertEquals("tun", tun.getString("type"))
-        // beta.7 performance: kernel TCP via mixed stack, mobile-sized
-        // MTU (was gvisor + 9000, which throttled upload).
-        assertEquals("mixed", tun.getString("stack"))
+        // beta.10: stack MUST be gvisor. "mixed" (beta.7-beta.9) puts
+        // TCP on the sing-tun system stack, whose kernel listener
+        // socket lives in this app process; since the app is excluded
+        // from its own VPN, Android routes the listener's replies
+        // outside the TUN and every app TCP connection hangs while
+        // DNS and the proxy probe still succeed ("connected but
+        // nothing opens"). MTU stays mobile-sized 1400.
+        assertEquals("gvisor", tun.getString("stack"))
         assertEquals(1400, tun.getInt("mtu"))
         // No urltest group at all: one fixed host per connection, so
         // the exit IP cannot change mid-session and live connections
@@ -44,10 +49,13 @@ class ConfigTest {
         }
         assertEquals(1, proxyOutbounds.size)
         assertEquals(443, proxyOutbounds[0].getInt("server_port"))
+        assertTrue(proxyOutbounds[0].getJSONObject("tls").getBoolean("enabled"))
         // Keepalive pins idle proxy connections / NAT mapping.
         assertEquals("30s", proxyOutbounds[0].getString("tcp_keep_alive"))
-        // No sniff rule: routing consumes no sniffed metadata.
-        assertFalse(text.contains("\"action\":\"sniff\""))
+        // Original client's rule set, restored in beta.10: sniff,
+        // then hijack DNS by protocol and by port.
+        assertTrue(text.contains("\"action\":\"sniff\""))
+        assertTrue(text.contains("\"protocol\":\"dns\""))
         assertTrue(text.contains("hijack-dns"))
         assertTrue(text.contains("fakeip"))
         assertTrue(text.contains("\"network\":\"udp\""))

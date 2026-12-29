@@ -11,7 +11,6 @@ import android.net.ConnectivityManager
 import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -131,7 +130,15 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!TunnelBus.transition(ConnectionState.Connecting(pending.centerKey))) {
                 TunnelBus.force(ConnectionState.Connecting(pending.centerKey))
             }
-            val resolved = pending.hostnames.mapNotNull { host ->
+            val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
+                pending.testProxyPort > 0
+            val resolved = if (testMode) {
+                listOf(
+                    SingBoxConfig.ResolvedHost(
+                        pending.hostnames.first(), pending.testProxyIp!!
+                    )
+                )
+            } else pending.hostnames.mapNotNull { host ->
                 val valid = Validation.validateProxyHostname(host) ?: return@mapNotNull null
                 val ip = runCatching {
                     InetAddress.getAllByName(valid).first { it is Inet4Address }.hostAddress
@@ -148,7 +155,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             // sessions (Telegram) are not dropped into "Connecting…"
             // and uploads are not killed by a host switch.
             TunnelBus.transition(ConnectionState.Probing(pending.centerKey))
-            val selection = selectFastestHost(resolved, pending.creds, gen)
+            val selection = if (testMode) {
+                Triple(resolved.first(), "127.0.0.1", "mock proxy (debug test)")
+            } else {
+                selectFastestHost(resolved, pending.creds, gen)
+            }
             if (!TunnelBus.isCurrent(gen)) return
             val chosen = selection?.first
             val publicIp = selection?.second
@@ -186,6 +197,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 allowLan = pending.allowLan,
                 logPath = store.engineLogFile().absolutePath,
                 cachePath = store.cacheFile().absolutePath,
+                proxyPort = if (testMode) pending.testProxyPort else 443,
+                proxyTls = !testMode,
             )
             server!!.startOrReloadService(config.toString(), OverrideOptions())
             if (!TunnelBus.isCurrent(gen)) {
@@ -202,7 +215,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 ConnectionState.Connected(pending.centerKey, publicIp, sinceMs)
             )
             startForegroundWithNotification(pending.centerTitle)
-            startWatchdog(pending, chosen, publicIp, sinceMs, gen)
+            // No watchdog in the emulator tunnel test: it probes the
+            // real proxy path, which the mock deliberately is not.
+            if (!testMode) startWatchdog(pending, chosen, publicIp, sinceMs, gen)
         } catch (e: Exception) {
             if (!TunnelBus.isCurrent(gen)) return
             store.appendDiagnostic("connect failed: ${e.javaClass.simpleName} ${e.message}")
@@ -590,13 +605,16 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun startDefaultInterfaceMonitor(listener: InterfaceUpdateListener) {
-        // CRITICAL (beta.4 real-phone bug): this app is inside its own
-        // TUN, so the *default* network is the VPN itself. Reporting
-        // that interface to sing-box makes its proxy outbound dial
-        // through the TUN — a loop that blackholes every connection
-        // (probe failed on every server). The original client avoided
-        // this by excluding itself from the VPN. We instead monitor
-        // only non-VPN networks and never report a TUN interface.
+        // Exactly like the original client: this app is excluded from
+        // its own VPN (addDisallowedApplication), so the *default*
+        // network for this process is the real underlying network,
+        // never the TUN. registerDefaultNetworkCallback therefore
+        // reports the correct interface, including the initial one.
+        // (beta.4-beta.9 instead registered a NOT_VPN request callback
+        // that could report a non-default network and reported "no
+        // interface" when any one of several matching networks was
+        // lost; restored to the original in beta.10.) The TUN/VPN
+        // guards below are belt-and-braces only.
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
@@ -609,16 +627,10 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 listener.updateDefaultInterface(name, index, false, false)
             }
             override fun onLost(network: Network) {
-                val caps = cm.getNetworkCapabilities(network)
-                if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
                 listener.updateDefaultInterface("", -1, false, false)
             }
         }
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            .build()
-        cm.registerNetworkCallback(request, cb)
+        cm.registerDefaultNetworkCallback(cb)
         callback = cb
     }
 
@@ -744,6 +756,13 @@ object PendingConfig {
         val hostnames: List<String>,
         val creds: ProxyCreds,
         val allowLan: Boolean,
+        // Emulator tunnel-test only (debug builds, set by the debug
+        // source set's receiver; no production caller sets these and
+        // TunnelService ignores them unless BuildConfig.DEBUG):
+        // point the single pinned host at a local mock proxy instead
+        // of resolving/probing a real Windscribe host.
+        val testProxyIp: String? = null,
+        val testProxyPort: Int = 0,
     )
 
     @Volatile private var pending: Config? = null

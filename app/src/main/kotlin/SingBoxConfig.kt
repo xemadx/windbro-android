@@ -11,15 +11,28 @@ import org.json.JSONObject
  *    from the original) could switch hosts every minute, killing
  *    long-lived connections (Telegram "Connecting…", stalled uploads)
  *    and changing the public IP under live sessions;
- *  - performance (beta.7): TUN stack "mixed" (kernel TCP + gVisor UDP,
- *    sing-box's own default/recommended stack) instead of pure gVisor,
- *    whose userspace TCP window/CPU cost throttled upload; TUN MTU 1400
- *    instead of 9000 so inner segments match a typical mobile path
- *    instead of arriving in ~9 KB bursts that amplify loss/retransmit
- *    cost under TCP-in-TCP; no sniff rule —
- *    routing here needs no sniffed domain/protocol (fake-IP already
- *    carries the domain, final outbound is always the proxy, DNS is
- *    hijacked by port), so sniff only added per-connection latency.
+ *  - TUN stack MUST stay "gvisor" (beta.10 fix, exactly like the
+ *    original client). beta.7 switched to "mixed": its TCP half is the
+ *    sing-tun *system* stack, which NAT-rewrites app packets to a
+ *    kernel TCP listener socket owned by THIS app process
+ *    (172.19.0.1:<port>) and relies on the kernel routing the
+ *    listener's replies back into the TUN. But this app is excluded
+ *    from its own VPN (addDisallowedApplication, like the original),
+ *    so Android routes that listener's replies over the underlying
+ *    network, never into the TUN: every app TCP connection hangs
+ *    (SYN-ACK never returns) while DNS (gVisor UDP half) and the
+ *    direct proxy probe still succeed — "connected, IP shown, but
+ *    nothing opens" on the real phone in beta.9. gVisor terminates
+ *    TCP in userspace and injects replies into the TUN itself, so it
+ *    is the only stack compatible with the disallowed-app design.
+ *    Never change stack without removing addDisallowedApplication
+ *    AND re-proving real app traffic in the emulator tunnel test.
+ *  - TUN MTU 1400 instead of the original 9000 so inner segments
+ *    match a typical mobile path instead of arriving in ~9 KB bursts
+ *    that amplify loss/retransmit cost under TCP-in-TCP;
+ *  - route rules exactly like the original client, including sniff
+ *    and protocol-dns hijack (beta.7 dropped sniff; restored in
+ *    beta.10 so the proven original rule set is what ships).
  *  - no local proxy inbound of any kind (no mixed/socks/http inbound);
  *  - no process_name/package rules — the app itself is excluded from
  *    the VPN (addDisallowedApplication) and auto_detect_interface is
@@ -48,6 +61,11 @@ object SingBoxConfig {
         allowLan: Boolean,
         logPath: String,
         cachePath: String,
+        // Test-only overrides (emulator tunnel test with a local mock
+        // proxy). Production callers never pass these: the proxy is
+        // always TLS on port 443.
+        proxyPort: Int = 443,
+        proxyTls: Boolean = true,
     ): JSONObject {
         require(hosts.size == 1) {
             "exactly one fixed proxy host per connection is required"
@@ -63,9 +81,9 @@ object SingBoxConfig {
             require(isIpv4(host.ipv4)) { "proxy host did not resolve to IPv4" }
             outbounds.put(obj(
                 "type" to "http", "tag" to "proxy",
-                "server" to host.ipv4, "server_port" to 443,
+                "server" to host.ipv4, "server_port" to proxyPort,
                 "username" to creds.username, "password" to creds.password,
-                "tls" to obj("enabled" to true, "server_name" to hostname),
+                "tls" to obj("enabled" to proxyTls, "server_name" to hostname),
                 "connect_timeout" to "8s",
                 // Keep idle proxy connections (and their NAT mapping)
                 // alive and detect a dead path quickly, so the pinned
@@ -79,10 +97,11 @@ object SingBoxConfig {
         val realDns = hosts.map { parentDomain(it.hostname) }.distinct().sorted()
 
         val rules = JSONArray()
-        // No sniff: nothing in routing consumes a sniffed domain or
-        // protocol (fake-IP mapping carries the domain to the proxy,
-        // final is always the proxy), and DNS is hijacked by port.
-        // Sniffing only delayed every new connection.
+        // Exactly the original client's rule order: sniff first (so
+        // DNS protocol detection works), then hijack DNS by protocol
+        // and by port into fake-IP/DoH.
+        rules.put(obj("action" to "sniff"))
+        rules.put(obj("protocol" to "dns", "action" to "hijack-dns"))
         rules.put(obj("port" to 53, "action" to "hijack-dns"))
         // Exactly like the original client (which connects on the
         // user's phone): private destinations always go direct.
@@ -117,7 +136,7 @@ object SingBoxConfig {
                 "type" to "tun", "tag" to "tun-in",
                 "address" to arr("172.19.0.1/30", "fdfe:dcba:9876::1/126"),
                 "mtu" to 1400, "auto_route" to true, "strict_route" to true,
-                "stack" to "mixed",
+                "stack" to "gvisor",
             )),
             "outbounds" to outbounds,
             "route" to obj(

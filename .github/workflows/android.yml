@@ -99,8 +99,8 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.9-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.9-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.10-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.10-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
@@ -230,4 +230,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" release-assets/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Badban Android $GITHUB_REF_NAME" \
-            --notes "Badban Android beta.9: fixed signing identity. Previous betas were signed with a throwaway debug key generated fresh on each CI runner, so Android refused to install/upgrade over them (App not installed). beta.9 is signed with a fixed personal keystore kept in CI secrets; uninstall any older Badban once, then beta.9 and all future versions install and upgrade cleanly. Emulator tests include fresh install and upgrade reinstall of the signed release APK. Verify with SHA256SUMS."
+            --notes "Badban Android beta.10: fixes beta.9 connected-but-nothing-opens. Cause: beta.7 switched the TUN stack to mixed, whose TCP half uses a kernel listener socket inside the app process; because the app is excluded from its own VPN, Android routed that listener replies outside the tunnel, so every app TCP connection hung while DNS and the connection probe still succeeded. beta.10 restores the original client gVisor stack, sniff/DNS-hijack rules and default-network monitor, keeping the pinned single host, MTU 1400, circular power button and QS tile. CI now proves real other-app DNS, HTTP and HTTPS traffic through the TUN against a mock proxy in the emulator, plus fresh install and upgrade reinstall of the signed release APK (same fixed signing key as beta.9, upgrades in place). Verify with SHA256SUMS."

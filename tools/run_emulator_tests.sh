@@ -33,6 +33,11 @@ else
   echo "installDebug failed; skipping QS tile screenshot"
 fi
 
+# Pre-grant VPN permission so the real-traffic tunnel test
+# (TunnelTrafficTest) can establish the TUN without a consent dialog.
+adb shell appops set app.windbro ACTIVATE_VPN allow || true
+adb shell appops get app.windbro ACTIVATE_VPN || true
+
 gradle :app:connectedDebugAndroidTest --stacktrace
 TEST_STATUS=$?
 adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"

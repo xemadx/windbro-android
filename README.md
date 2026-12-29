@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.9** (versionCode 20009), branch `compose-redesign`
+- App: **2.0.0-beta.10** (versionCode 20010), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -89,10 +89,17 @@ font, real country flags.
   pinned host with backoff (max 5 attempts, "reconnecting" shown),
   never a false "Connected". TCP keepalive (30s) on the proxy
   outbound keeps idle connections and their NAT mapping alive.
-- Performance (beta.7): TUN stack `mixed` (kernel TCP + gVisor UDP,
-  sing-box's recommended stack) instead of pure gVisor, TUN MTU 1400
-  instead of 9000, no sniff rule (routing needs no sniffed metadata),
-  and a live download/upload rate on the connected screen sampled
+- TUN stack is `gvisor`, exactly like the original client. beta.7
+  switched to `mixed` and beta.9 showed why that cannot work here:
+  the mixed/system TCP stack NAT-rewrites app packets to a kernel
+  listener socket owned by this app process, but the app is excluded
+  from its own VPN, so Android routed the listener's replies outside
+  the TUN — DNS and the proxy probe succeeded ("connected", IP
+  shown) while every app TCP connection hung and nothing opened.
+  beta.10 restores gVisor (userspace TCP, replies injected into the
+  TUN), the original sniff + DNS-hijack rule order and the original
+  default-network monitor, keeping TUN MTU 1400 instead of 9000 and
+  a live download/upload rate on the connected screen sampled
   once a second from `TrafficStats` for the app's own UID (libbox
   runs in-process, so that UID carries all tunneled bytes).
 - Connection path: apps → sing-box TUN (this app) → HTTPS proxy
@@ -128,6 +135,10 @@ dispatch:
 3. Emulator (API 34, x86_64) instrumented Compose tests: login form,
    mock captcha drag, server list with flags, search, ping mock,
    connect/disconnect with fake tunnel, rapid taps, rotation/process
+   recreation, and a real-traffic tunnel test: a mock CONNECT proxy
+   in the app process (debug source set only) with DNS, HTTP and
+   HTTPS requests from the separate test-app process travelling
+   through the actual TUN/sing-box/proxy path,
    recreation, back navigation, sign-out; logcat crash/ANR check;
    screenshots uploaded as artifacts.
 4. On tags: GitHub release with APK + `SHA256SUMS` + screenshots.
