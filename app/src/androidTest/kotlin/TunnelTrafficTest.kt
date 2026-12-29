@@ -60,10 +60,8 @@ class TunnelTrafficTest {
         // NOTE: connectedAndroidTest reinstalls the app, which
         // resets app-ops, so the grant must happen here (after
         // install) and be read back, not only in the CI script.
-        val grant = shell(
-            "appops set app.windbro ACTIVATE_VPN allow; " +
-                "appops get app.windbro ACTIVATE_VPN"
-        )
+        shell("appops set app.windbro ACTIVATE_VPN allow")
+        val grant = shell("appops get app.windbro ACTIVATE_VPN")
         assertTrue("VPN app-op grant failed: $grant", grant.contains("allow"))
         // Keep the app in the foreground so starting the VPN
         // foreground service from the debug receiver is allowed
