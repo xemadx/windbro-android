@@ -39,6 +39,13 @@ class TunnelTrafficTest {
     private val context: Context get() = ApplicationProvider.getApplicationContext()
     private var scenario: ActivityScenario<MainActivity>? = null
 
+    private fun shell(command: String): String = runCatching {
+        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command)
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
+            .use { it.readBytes().decodeToString() }
+    }.getOrDefault("")
+
     private fun send(action: String) {
         context.sendBroadcast(
             Intent(action).setComponent(
@@ -50,11 +57,14 @@ class TunnelTrafficTest {
     @Before fun setUp() {
         // Pre-grant VPN consent (no dialog in CI). Shell uid may set
         // this app-op; run_emulator_tests.sh does the same via adb.
-        runCatching {
-            InstrumentationRegistry.getInstrumentation().uiAutomation
-                .executeShellCommand("appops set app.windbro ACTIVATE_VPN allow")
-                .close()
-        }
+        // NOTE: connectedAndroidTest reinstalls the app, which
+        // resets app-ops, so the grant must happen here (after
+        // install) and be read back, not only in the CI script.
+        val grant = shell(
+            "appops set app.windbro ACTIVATE_VPN allow; " +
+                "appops get app.windbro ACTIVATE_VPN"
+        )
+        assertTrue("VPN app-op grant failed: $grant", grant.contains("allow"))
         // Keep the app in the foreground so starting the VPN
         // foreground service from the debug receiver is allowed
         // (background FGS starts are restricted on Android 12+).
@@ -79,13 +89,6 @@ class TunnelTrafficTest {
      *  previous attempt (or from before the tunnel was up) can never
      *  mask a broken DNS path. */
     private fun freshHost(): String = "t${System.nanoTime()}.example.test"
-
-    private fun shell(command: String): String = runCatching {
-        val pfd = InstrumentationRegistry.getInstrumentation().uiAutomation
-            .executeShellCommand(command)
-        android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd)
-            .use { it.readBytes().decodeToString() }
-    }.getOrDefault("")
 
     @Test fun otherAppTrafficFlowsThroughTunnel() {
         // The engine must actually reach Connected first; if it

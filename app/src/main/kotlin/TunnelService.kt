@@ -514,10 +514,16 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         callback = null
         if (toDisconnected) {
             val current = TunnelBus.state.value
-            if (current !is ConnectionState.Disconnecting) {
-                TunnelBus.force(ConnectionState.Disconnecting(null))
+            // Never overwrite a Failed state with Disconnected: the
+            // failure reason (e.g. VPN permission missing) must stay
+            // visible instead of silently looking like a clean stop.
+            // onDestroy after a failed connect reaches here too.
+            if (current !is ConnectionState.Failed) {
+                if (current !is ConnectionState.Disconnecting) {
+                    TunnelBus.force(ConnectionState.Disconnecting(null))
+                }
+                TunnelBus.transition(ConnectionState.Disconnected)
             }
-            TunnelBus.transition(ConnectionState.Disconnected)
         }
         runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
         stopSelf()
