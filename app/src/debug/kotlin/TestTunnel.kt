@@ -165,7 +165,7 @@ object MockProxy {
      *  the synthetic HTTPS endpoint needs no bundled key material.
      *  The test client trusts all certificates (debug only). */
     private fun serverSslContext(): SSLContext {
-        val alias = "badban-mock-proxy"
+        val alias = "badban-mock-proxy-v2"
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         if (!keyStore.containsAlias(alias)) {
             val notBefore = Calendar.getInstance()
@@ -176,15 +176,31 @@ object MockProxy {
             generator.initialize(
                 KeyGenParameterSpec.Builder(
                     alias,
-                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY,
+                    KeyProperties.PURPOSE_SIGN or KeyProperties.PURPOSE_VERIFY or
+                        KeyProperties.PURPOSE_ENCRYPT or
+                        KeyProperties.PURPOSE_DECRYPT,
                 )
                     .setKeySize(2048)
                     .setCertificateSubject(X500Principal("CN=example.test"))
                     .setCertificateSerialNumber(BigInteger.ONE)
                     .setCertificateNotBefore(notBefore.time)
                     .setCertificateNotAfter(notAfter.time)
-                    .setDigests(KeyProperties.DIGEST_SHA256)
-                    .setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1)
+                    .setDigests(
+                        KeyProperties.DIGEST_SHA256,
+                        KeyProperties.DIGEST_SHA384,
+                        KeyProperties.DIGEST_SHA512,
+                    )
+                    // TLS 1.3 CertificateVerify uses RSASSA-PSS; RSA
+                    // key exchange uses PKCS#1 decryption. Both must
+                    // be authorized or Conscrypt fails the handshake
+                    // with an RSA internal error (seen in CI).
+                    .setSignaturePaddings(
+                        KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,
+                        KeyProperties.SIGNATURE_PADDING_RSA_PSS,
+                    )
+                    .setEncryptionPaddings(
+                        KeyProperties.ENCRYPTION_PADDING_RSA_PKCS1
+                    )
                     .build()
             )
             generator.generateKeyPair()

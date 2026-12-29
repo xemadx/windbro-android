@@ -27,7 +27,7 @@ class ProbeActivity : Activity() {
         val httpsHost = intent.getStringExtra(EXTRA_HTTPS_HOST) ?: host
         Thread {
             val result = runCatching { runChecks(host, httpsHost) }
-                .getOrElse { "ERROR ${it.javaClass.simpleName}: ${it.message}" }
+                .getOrElse { "ERROR host=$host ${it.javaClass.simpleName}: ${it.message}" }
             // One log line; the test reads it via shell logcat
             // (broadcasts to the test package are AppsFilter-blocked).
             Log.i("BadbanProbe", result.replace('\n', ' '))
