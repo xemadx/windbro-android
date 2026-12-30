@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.12** (versionCode 20012), branch `compose-redesign`
+- App: **2.0.0-beta.13** (versionCode 20013), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -30,7 +30,7 @@ that connects.
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
 
-## beta.12 — complete app: Aether tab + Windscribe tab (beta)
+## beta.13 — complete app: Aether tab + Windscribe tab (beta)
 
 - **Aether tab (default):** direct Aether client, no sign-in. MASQUE
   CONNECT-IP over HTTP/2 to Cloudflare WARP, UDP active, WARP exit IP
