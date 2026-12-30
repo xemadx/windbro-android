@@ -87,6 +87,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 return START_NOT_STICKY
             }
             ACTION_START -> {
+                // startForegroundService() contract: startForeground
+                // must be called promptly on EVERY start, even if
+                // the pending config turns out missing/stale —
+                // otherwise Android kills the app with
+                // ForegroundServiceDidNotStartInTimeException.
+                startForegroundWithNotification("Badban")
                 val pending = PendingConfig.take()
                 if (pending == null) {
                     TunnelBus.force(
@@ -98,6 +104,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                             ),
                         )
                     )
+                    stopForeground(STOP_FOREGROUND_REMOVE)
                     stopSelf()
                     return START_NOT_STICKY
                 }
