@@ -33,6 +33,16 @@ data class UiState(
     val loginErrorKind: LoginErrorKind? = null,
     val captcha: CaptchaChallenge? = null,
     val diagnostics: String = "",
+    // beta.14: Aether protocol + endpoint scanner
+    val aetherProtocol: AetherProtocol = AetherProtocol.MASQUE_H2,
+    val scanMode: AetherScanMode = AetherScanMode.TURBO,
+    val scanning: Boolean = false,
+    val scanLog: List<String> = emptyList(),
+    val scanResults: List<ScanResult> = emptyList(),
+    val scanError: String? = null,
+    val savedEndpoint: String? = null,
+    val savedEndpointProtocol: AetherProtocol? = null,
+    val savedEndpointRttMs: Double = 0.0,
 ) {
     val selected: DataCenter? get() = centers.firstOrNull { it.key == selectedKey }
     val strings: Strings get() = stringsFor(lang)
@@ -53,6 +63,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             allowLan = store.allowLan,
             windscribeCombined = store.windscribeCombined,
             selectedKey = store.loadSelected()?.key,
+            aetherProtocol = store.aetherProtocol,
+            scanMode = store.aetherScanMode,
+            savedEndpoint = store.savedEndpoint,
+            savedEndpointProtocol = store.savedEndpointProtocol,
+            savedEndpointRttMs = store.savedEndpointRttMs,
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -96,6 +111,153 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setWindscribeCombined(enabled: Boolean) {
         store.windscribeCombined = enabled
         _state.update { it.copy(windscribeCombined = enabled) }
+    }
+
+    /** Pick the Aether protocol (beta.14). Persisted; the next
+     *  connect uses exactly this protocol. Changing it never
+     *  touches a live tunnel (the UI locks the selector then). */
+    fun setAetherProtocol(protocol: AetherProtocol) {
+        if (_state.value.scanning) cancelScan()
+        if (!fakeMode) store.aetherProtocol = protocol
+        _state.update { it.copy(aetherProtocol = protocol, scanError = null) }
+    }
+
+    fun setScanMode(mode: AetherScanMode) {
+        if (!fakeMode) store.aetherScanMode = mode
+        _state.update { it.copy(scanMode = mode) }
+    }
+
+    private var scanJob: Job? = null
+    @Volatile private var activeScanner: EndpointScanner? = null
+
+    /**
+     * Run the core endpoint scanner for the selected protocol.
+     * Blocked while any tunnel is live/connecting: a scan inside a
+     * live tunnel would measure the tunnel, not the network.
+     */
+    fun startScan() {
+        val state = _state.value
+        if (state.scanning) return
+        when (connection.value) {
+            is ConnectionState.Connected, is ConnectionState.Connecting,
+            is ConnectionState.Probing, is ConnectionState.Reconnecting,
+            is ConnectionState.Disconnecting -> {
+                _state.update {
+                    it.copy(scanError = stringsFor(it.lang).scanBlockedConnected)
+                }
+                return
+            }
+            is ConnectionState.Disconnected, is ConnectionState.Failed -> Unit
+        }
+        _state.update {
+            it.copy(scanning = true, scanLog = emptyList(),
+                scanResults = emptyList(), scanError = null)
+        }
+        if (fakeMode) {
+            // Emulator UI test only: sample log + results, no network.
+            scanJob = viewModelScope.launch {
+                val samples = listOf(
+                    ScanResult("162.159.198.2:443", 42.0),
+                    ScanResult("162.159.192.1:443", 57.0, best = true),
+                    ScanResult("188.114.96.1:443", 71.0),
+                )
+                _state.update {
+                    it.copy(scanLog = listOf(
+                        "scan start protocol=${state.aetherProtocol.key} mode=${state.scanMode.key}",
+                        "[+] candidate ok 162.159.198.2:443 rtt=42.0ms",
+                        "[+] candidate ok 162.159.192.1:443 rtt=57.0ms",
+                        "[+] best gateway 162.159.192.1:443 rtt=57.0ms",
+                    ))
+                }
+                kotlinx.coroutines.delay(400)
+                _state.update {
+                    it.copy(
+                        scanning = false,
+                        scanResults = AetherPolicy.mergeScanResults(samples),
+                    )
+                }
+            }
+            return
+        }
+        val protocol = state.aetherProtocol
+        val mode = state.scanMode
+        scanJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val scanner = EndpointScanner(
+                context = getApplication(),
+                onLog = { line ->
+                    _state.update {
+                        it.copy(scanLog = (it.scanLog + line).takeLast(160))
+                    }
+                },
+                onResult = { result ->
+                    _state.update {
+                        it.copy(
+                            scanResults = AetherPolicy.mergeScanResults(
+                                it.scanResults + result
+                            )
+                        )
+                    }
+                },
+            )
+            activeScanner = scanner
+            try {
+                val results = scanner.scan(protocol, mode)
+                _state.update {
+                    it.copy(
+                        scanning = false,
+                        scanResults = results,
+                        scanError = if (results.isEmpty()) {
+                            stringsFor(it.lang).scanNoResults
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } catch (e: AetherCancelled) {
+                _state.update { it.copy(scanning = false) }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        scanning = false,
+                        scanError = stringsFor(it.lang).scanFailed + ": " +
+                            (e.message ?: e.javaClass.simpleName),
+                    )
+                }
+            } finally {
+                if (activeScanner === scanner) activeScanner = null
+            }
+        }
+    }
+
+    fun cancelScan() {
+        activeScanner?.cancel()
+        scanJob?.cancel()
+        _state.update { it.copy(scanning = false) }
+    }
+
+    /** Save a scanned endpoint: the next connect with the same
+     *  protocol pins exactly this IP. */
+    fun useEndpoint(result: ScanResult) {
+        val protocol = _state.value.aetherProtocol
+        if (!fakeMode) store.saveEndpoint(protocol, result.endpoint, result.rttMs)
+        _state.update {
+            it.copy(
+                savedEndpoint = result.endpoint,
+                savedEndpointProtocol = protocol,
+                savedEndpointRttMs = result.rttMs,
+            )
+        }
+    }
+
+    fun clearEndpoint() {
+        if (!fakeMode) store.clearEndpoint()
+        _state.update {
+            it.copy(
+                savedEndpoint = null,
+                savedEndpointProtocol = null,
+                savedEndpointRttMs = 0.0,
+            )
+        }
     }
 
     /** Switch client tab. Switching never disconnects by itself: a

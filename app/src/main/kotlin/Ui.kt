@@ -127,6 +127,12 @@ fun WindBroApp(
     onWindscribeCombined: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onTab: (ClientTab) -> Unit,
+    onProtocol: (AetherProtocol) -> Unit,
+    onScanMode: (AetherScanMode) -> Unit,
+    onScanStart: () -> Unit,
+    onScanCancel: () -> Unit,
+    onUseEndpoint: (ScanResult) -> Unit,
+    onClearEndpoint: () -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -153,7 +159,7 @@ fun WindBroApp(
                 Screen.MAIN -> MainScreen(
                     state, connection, onConnectToggle, onNavigate, onRetryServers,
                     onTab, onLogin, onCaptchaSubmit, onCaptchaRefresh,
-                    onWindscribeCombined,
+                    onWindscribeCombined, onProtocol,
                 )
                 Screen.SERVERS -> ServersScreen(
                     state, connection, onNavigate, onSearch, onSelect,
@@ -161,7 +167,9 @@ fun WindBroApp(
                     onConnectToggle,
                 )
                 Screen.SETTINGS -> SettingsScreen(
-                    state, onNavigate, onLanguage, onAllowLan, onSignOut
+                    state, connection, onNavigate, onLanguage, onAllowLan, onSignOut,
+                    onScanMode, onScanStart, onScanCancel, onUseEndpoint,
+                    onClearEndpoint,
                 )
             }
         }
@@ -652,6 +660,7 @@ private fun MainScreen(
     onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
     onCaptchaRefresh: () -> Unit,
     onWindscribeCombined: (Boolean) -> Unit,
+    onProtocol: (AetherProtocol) -> Unit,
 ) {
     val strings = state.strings
     Scaffold(
@@ -698,7 +707,9 @@ private fun MainScreen(
             ) { tab ->
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     when (tab) {
-                        ClientTab.AETHER -> AetherTab(state, connection, onConnectToggle)
+                        ClientTab.AETHER -> AetherTab(
+                            state, connection, onConnectToggle, onProtocol,
+                        )
                         ClientTab.WINDSCRIBE -> WindscribeTab(
                             state, connection, onConnectToggle, onNavigate,
                             onRetryServers, onLogin, onCaptchaSubmit,
@@ -727,6 +738,7 @@ private fun AetherTab(
     state: UiState,
     connection: ConnectionState,
     onConnectToggle: () -> Unit,
+    onProtocol: (AetherProtocol) -> Unit,
 ) {
     val strings = state.strings
     Row(
@@ -748,6 +760,8 @@ private fun AetherTab(
     Spacer(Modifier.height(14.dp))
     ConnectSection(state, connection, onConnectToggle)
     Spacer(Modifier.height(18.dp))
+    ProtocolSelector(state, connection, onProtocol)
+    Spacer(Modifier.height(14.dp))
     Card(
         modifier = Modifier.fillMaxWidth()
             .testTag("aether_info_card")
@@ -1436,10 +1450,16 @@ private fun ServerCard(
 @Composable
 private fun SettingsScreen(
     state: UiState,
+    connection: ConnectionState,
     onNavigate: (Screen) -> Unit,
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
     onSignOut: () -> Unit,
+    onScanMode: (AetherScanMode) -> Unit,
+    onScanStart: () -> Unit,
+    onScanCancel: () -> Unit,
+    onUseEndpoint: (ScanResult) -> Unit,
+    onClearEndpoint: () -> Unit,
 ) {
     val strings = state.strings
     val context = LocalContext.current
@@ -1525,6 +1545,10 @@ private fun SettingsScreen(
                     )
                 }
             }
+            ScannerCard(
+                state, connection, onScanMode, onScanStart, onScanCancel,
+                onUseEndpoint, onClearEndpoint,
+            )
             SettingsCard {
                 Text("Aether", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(6.dp))

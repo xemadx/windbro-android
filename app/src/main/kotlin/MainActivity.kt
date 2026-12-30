@@ -83,6 +83,12 @@ class MainActivity : ComponentActivity() {
                     onWindscribeCombined = vm::setWindscribeCombined,
                     onTab = vm::setTab,
                     onSignOut = vm::signOut,
+                    onProtocol = vm::setAetherProtocol,
+                    onScanMode = vm::setScanMode,
+                    onScanStart = vm::startScan,
+                    onScanCancel = vm::cancelScan,
+                    onUseEndpoint = vm::useEndpoint,
+                    onClearEndpoint = vm::clearEndpoint,
                 )
             }
         }
