@@ -189,15 +189,15 @@ class TunnelTrafficTest {
         if (lines.isEmpty()) return
         runCatching {
             val values = android.content.ContentValues().apply {
-                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
-                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "text/plain")
+                put(android.provider.MediaStore.Downloads.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Downloads.MIME_TYPE, "text/plain")
                 put(
-                    android.provider.MediaStore.Images.Media.RELATIVE_PATH,
-                    "Pictures/WindBroScreenshots",
+                    android.provider.MediaStore.Downloads.RELATIVE_PATH,
+                    "Download",
                 )
             }
             val uri = context.contentResolver.insert(
-                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
+                android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values,
             ) ?: return
             context.contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
@@ -221,7 +221,7 @@ class TunnelTrafficTest {
         val scanMs = System.currentTimeMillis() - scanStarted
         val best = results.firstOrNull { it.best } ?: results.firstOrNull()
         synchronized(scanLog) {
-            scanLog.takeLast(25).forEach {
+            scanLog.takeLast(8).forEach {
                 recordEvidence("SCAN_LOG ${protocol.key} $it")
             }
         }
