@@ -126,12 +126,20 @@ class WindBroUiTest {
         assertTrue(connected.viaAether)
         screenshot("02a-aether-connected")
         // Switching tab while connected keeps the tunnel and labels it.
+        composeRule.onNodeWithTag("tab_windscribe").performScrollTo()
         openWindscribeTab()
-        composeRule.onNodeWithTag("active_connection_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("username_field").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("active_connection_banner")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("active_connection_banner").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("username_field").performScrollTo()
+            .assertIsDisplayed()
         screenshot("02b-windscribe-login-while-aether-connected")
         // Disconnect wins from either tab.
-        composeRule.onNodeWithTag("tab_aether").performClick()
+        composeRule.onNodeWithTag("tab_aether").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
@@ -522,7 +530,7 @@ class WindBroUiTest {
             .performClick()
         composeRule.waitUntil(timeoutMillis = 15_000) {
             composeRule.onAllNodes(
-                androidx.compose.ui.test.hasTestTag("scan_log")
+                androidx.compose.ui.test.hasTestTag("scan_result_162.159.192.1:443")
             ).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithTag("scan_result_162.159.192.1:443")

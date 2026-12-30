@@ -3,7 +3,6 @@ package app.windbro
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -357,12 +356,13 @@ fun ScannerCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                AetherScanMode.entries.forEach { mode ->
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+              listOf(
+                AetherScanMode.entries.take(3),
+                AetherScanMode.entries.drop(3),
+              ).forEach { modes ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                modes.forEach { mode ->
                     val selected = state.scanMode == mode
                     Box(
                         modifier = Modifier.clip(RoundedCornerShape(999.dp))
@@ -397,6 +397,8 @@ fun ScannerCard(
                         )
                     }
                 }
+                }
+              }
             }
             Spacer(Modifier.height(6.dp))
             Text(

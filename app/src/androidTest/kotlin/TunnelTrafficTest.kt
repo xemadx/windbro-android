@@ -170,12 +170,24 @@ class TunnelTrafficTest {
      * still attempted so protocol-vs-scanner failure is distinct.
      * A Connected state with broken traffic is a hard failure.
      */
+    /** Append one evidence line to a file in the screenshots dir,
+     *  which CI pulls as an artifact (logcat gets cleared by the
+     *  probe readback, so log lines alone are not evidence). */
+    private fun recordEvidence(line: String) {
+        android.util.Log.i("BadbanTest", line)
+        val safe = line.replace("'", " ")
+        shell(
+            "mkdir -p /sdcard/Pictures/WindBroScreenshots && " +
+                "echo '$safe' >> /sdcard/Pictures/WindBroScreenshots/protocol-results.txt"
+        )
+    }
+
     private fun protocolFullCycle(protocol: AetherProtocol) {
         val scanStarted = System.currentTimeMillis()
+        val scanLog = mutableListOf<String>()
         val results = runCatching {
-            EndpointScanner(context).scan(
-                protocol, AetherScanMode.TURBO, timeoutMs = 150_000,
-            )
+            EndpointScanner(context, onLog = { synchronized(scanLog) { scanLog += it } })
+                .scan(protocol, AetherScanMode.TURBO, timeoutMs = 150_000)
         }.getOrElse {
             android.util.Log.i(
                 "BadbanTest",
@@ -185,8 +197,12 @@ class TunnelTrafficTest {
         }
         val scanMs = System.currentTimeMillis() - scanStarted
         val best = results.firstOrNull { it.best } ?: results.firstOrNull()
-        android.util.Log.i(
-            "BadbanTest",
+        synchronized(scanLog) {
+            scanLog.takeLast(25).forEach {
+                recordEvidence("SCAN_LOG ${protocol.key} $it")
+            }
+        }
+        recordEvidence(
             "SCAN_RESULT ${protocol.key} count=${results.size} " +
                 "best=${best?.endpoint ?: "none"} " +
                 "best_rtt_ms=${best?.rttMs?.toInt() ?: -1} scan_ms=$scanMs " +
@@ -200,8 +216,7 @@ class TunnelTrafficTest {
         val connected = waitConnectedOrFailed(300_000)
         val connectMs = System.currentTimeMillis() - connectStarted
         if (connected == null) {
-            android.util.Log.i(
-                "BadbanTest",
+            recordEvidence(
                 "PROTOCOL_RESULT ${protocol.key}=failed-to-connect " +
                     "endpoint=${endpoint ?: "none"} connect_ms=$connectMs",
             )
@@ -209,8 +224,7 @@ class TunnelTrafficTest {
         }
         assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
         assertTrue(connected.viaAether)
-        android.util.Log.i(
-            "BadbanTest",
+        recordEvidence(
             "PROTOCOL_RESULT ${protocol.key}=connected " +
                 "endpoint=${endpoint ?: "none"} ip=${connected.publicIp} " +
                 "connect_ms=$connectMs",
@@ -218,16 +232,14 @@ class TunnelTrafficTest {
         val probeLine = assertAetherProbeFlows("PROTOCOL ${protocol.key}")
         fun field(name: String): String =
             Regex("$name=([^ ]+)").find(probeLine)?.groupValues?.get(1) ?: "?"
-        android.util.Log.i(
-            "BadbanTest",
+        recordEvidence(
             "PROTOCOL_SPEED ${protocol.key} endpoint=${endpoint ?: "none"} " +
                 "scan_best_rtt_ms=${best?.rttMs?.toInt() ?: -1} " +
                 "connect_ms=$connectMs trace_ms=${field("TRACE_MS")} " +
                 "udp_ms=${field("UDP_MS")} down_mbps=${field("DOWN_MBPS")} " +
                 "down_bytes=${field("DOWN_BYTES")} down_ms=${field("DOWN_MS")}",
         )
-        android.util.Log.i(
-            "BadbanTest",
+        recordEvidence(
             "PROTOCOL_RESULT ${protocol.key}=traffic-ok ip=${connected.publicIp}",
         )
     }
