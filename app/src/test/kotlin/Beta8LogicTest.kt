@@ -33,7 +33,7 @@ class Beta8LogicTest {
         TunnelBus.force(ConnectionState.Disconnected)
         val fake = FakeTunnelController(delayMs = 200)
         val target = FakeRepository.SAMPLE.first()
-        fake.connect(target, ProxyCreds("u", "p"), false, true)
+        fake.connectWindscribe(target, ProxyCreds("u", "p"), false, true)
         fake.disconnect() // immediately, mid-connect
         Thread.sleep(900)
         assertEquals(ConnectionState.Disconnected, TunnelBus.state.value)
@@ -44,15 +44,28 @@ class Beta8LogicTest {
         val fake = FakeTunnelController(delayMs = 120)
         val target = FakeRepository.SAMPLE.first()
         repeat(10) {
-            fake.connect(target, ProxyCreds("u", "p"), false, true)
+            fake.connectWindscribe(target, ProxyCreds("u", "p"), false, true)
             fake.disconnect()
         }
         Thread.sleep(900)
         assertEquals(ConnectionState.Disconnected, TunnelBus.state.value)
         // And a clean connect still reaches Connected via Probing.
-        fake.connect(target, ProxyCreds("u", "p"), false, true)
+        fake.connectWindscribe(target, ProxyCreds("u", "p"), false, true)
         Thread.sleep(700)
         assertTrue(TunnelBus.state.value is ConnectionState.Connected)
+        fake.disconnect()
+        Thread.sleep(400)
+        assertEquals(ConnectionState.Disconnected, TunnelBus.state.value)
+    }
+
+    @Test fun fakeAetherConnectsWithoutAccount() {
+        TunnelBus.force(ConnectionState.Disconnected)
+        val fake = FakeTunnelController(delayMs = 60)
+        fake.connectAether(false)
+        Thread.sleep(500)
+        val connected = TunnelBus.state.value as ConnectionState.Connected
+        assertEquals(TunnelMode.AETHER_ONLY, connected.mode)
+        assertTrue(connected.viaAether)
         fake.disconnect()
         Thread.sleep(400)
         assertEquals(ConnectionState.Disconnected, TunnelBus.state.value)
