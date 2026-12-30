@@ -335,79 +335,74 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     /**
-     * Aether tab (default client, no account): direct MASQUE over
-     * HTTP/2 with mandatory --tls-verify and ECH off. If h2 cannot
-     * come up within its deadline, one bounded HTTP/3 (QUIC) retry;
-     * then an honest Failed -- never a silent exit through another
-     * path and never a fake Connected. The WARP exit is verified
-     * through Aether's SOCKS5 before the TUN starts, exactly like
-     * the combined mode.
+     * Aether tab (default client, no account): direct connect with
+     * the exact protocol the user selected (beta.14: MASQUE HTTP/2
+     * default, MASQUE HTTP/3, WireGuard, gool, mim) and the saved
+     * scanned endpoint pinned when it belongs to that protocol.
+     * --tls-verify mandatory, ECH off. No silent switch to another
+     * protocol: failure is honest and names the protocol. The WARP
+     * exit is verified through Aether's SOCKS5 before the TUN
+     * starts, exactly like the combined mode.
      */
     private fun connectAetherOnly(pending: PendingConfig.Config, gen: Long, store: Store) {
         TunnelBus.transition(
             ConnectionState.Probing(pending.centerKey, TunnelMode.AETHER_ONLY)
         )
-        var chain: AetherChain? = null
-        var trace: WarpTrace? = null
-        var usedTransport = AetherPolicy.DirectTransport.H2
-        var lastError: Exception? = null
-        for (transport in listOf(
-            AetherPolicy.DirectTransport.H2, AetherPolicy.DirectTransport.H3,
-        )) {
-            if (!TunnelBus.isCurrent(gen)) return
-            val candidate = AetherChain(this) { store.appendDiagnostic(it) }
-            try {
-                val deadlineMs = if (pending.testAetherDeadlineMs > 0) {
-                    pending.testAetherDeadlineMs
-                } else {
-                    AetherPolicy.directDeadlineMs(candidate.hasIdentity(), transport)
-                }
-                trace = candidate.startDirect(
-                    transport = transport,
-                    deadlineMs = deadlineMs,
-                    isCurrent = { TunnelBus.isCurrent(gen) },
-                    socketRegistry = probeSockets,
-                )
-                chain = candidate
-                aetherChain = candidate
-                usedTransport = transport
-                break
-            } catch (e: AetherCancelled) {
-                return
-            } catch (e: Exception) {
-                lastError = e
-                store.appendDiagnostic(
-                    "aether direct $transport failed: " +
-                        Redact.text(e.message ?: e.javaClass.simpleName)
-                )
-                android.util.Log.w(
-                    "BadbanTunnel",
-                    "aether direct $transport failed: " + Redact.text(e.message ?: ""),
-                )
+        val protocol = pending.aetherProtocol
+        val endpoint = pending.aetherEndpoint
+        val candidate = AetherChain(this) { store.appendDiagnostic(it) }
+        val trace: WarpTrace
+        try {
+            val deadlineMs = if (pending.testAetherDeadlineMs > 0) {
+                pending.testAetherDeadlineMs
+            } else {
+                AetherPolicy.protocolDeadlineMs(candidate.hasIdentity(), protocol)
             }
-        }
-        if (!TunnelBus.isCurrent(gen)) {
-            chain?.stop()
-            if (aetherChain === chain) aetherChain = null
+            trace = candidate.startProtocol(
+                protocol = protocol,
+                endpoint = endpoint,
+                deadlineMs = deadlineMs,
+                isCurrent = { TunnelBus.isCurrent(gen) },
+                socketRegistry = probeSockets,
+            )
+        } catch (e: AetherCancelled) {
             return
-        }
-        if (chain == null || trace == null) {
+        } catch (e: Exception) {
+            store.appendDiagnostic(
+                "aether protocol=${protocol.key} endpoint=${endpoint ?: "scan"} failed: " +
+                    Redact.text(e.message ?: e.javaClass.simpleName)
+            )
+            android.util.Log.w(
+                "BadbanTunnel",
+                "aether protocol=${protocol.key} failed: " +
+                    Redact.text(e.message ?: ""),
+            )
+            if (!TunnelBus.isCurrent(gen)) return
             shutdown(toDisconnected = false)
             if (TunnelBus.isCurrent(gen)) {
                 TunnelBus.force(
                     ConnectionState.Failed(
                         pending.centerKey,
                         if (store.language == "en") {
-                            "Aether could not connect directly (HTTP/2 and HTTP/3 both failed). " +
-                                "Check your connection, or use the Windscribe tab."
+                            "Aether could not connect with ${protocolLabel(protocol, "en")}. " +
+                                "Try another protocol, scan for an endpoint in Settings, " +
+                                "or use the Windscribe tab."
                         } else {
-                            "Aether مستقیم وصل نشد (هم HTTP/2 هم HTTP/3 ناموفق بود). " +
-                                "اینترنت را چک کن یا از تب Windscribe استفاده کن."
+                            "Aether با پروتکل ${protocolLabel(protocol, "fa")} وصل نشد. " +
+                                "یک پروتکل دیگر را امتحان کن، در تنظیمات اندپوینت اسکن کن، " +
+                                "یا از تب Windscribe استفاده کن."
                         },
                         TunnelMode.AETHER_ONLY,
                     )
                 )
             }
+            return
+        }
+        val chain = candidate
+        aetherChain = candidate
+        if (!TunnelBus.isCurrent(gen)) {
+            chain.stop()
+            if (aetherChain === chain) aetherChain = null
             return
         }
         val started = runCatching { startEngineAetherOnly(pending, chain, store) }
@@ -431,14 +426,18 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             return
         }
         store.appendDiagnostic(
-            "connected aether-only transport=$usedTransport ip=${trace.ip} loc=${trace.loc ?: "?"}"
+            "connected aether-only protocol=${protocol.key} " +
+                "endpoint=${endpoint ?: "scan"} ip=${trace.ip} loc=${trace.loc ?: "?"}"
         )
-        android.util.Log.i("BadbanTunnel", "engine started aether-only transport=$usedTransport")
+        android.util.Log.i(
+            "BadbanTunnel",
+            "engine started aether-only protocol=${protocol.key} ip=${trace.ip}",
+        )
         val sinceMs = System.currentTimeMillis()
         TunnelBus.transition(
             ConnectionState.Connected(
                 pending.centerKey, trace.ip, sinceMs,
-                viaAether = true, fallback = usedTransport == AetherPolicy.DirectTransport.H3,
+                viaAether = true, fallback = false,
                 mode = TunnelMode.AETHER_ONLY,
             )
         )
@@ -558,16 +557,15 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             runCatching { aetherChain?.stop() }
             aetherChain = null
             if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
-            for (transport in listOf(
-                AetherPolicy.DirectTransport.H2, AetherPolicy.DirectTransport.H3,
-            )) {
+            run {
                 if (!TunnelBus.isCurrent(gen)) return null
                 val candidate = AetherChain(this) { store.appendDiagnostic(it) }
                 val trace = try {
-                    candidate.startDirect(
-                        transport = transport,
-                        deadlineMs = AetherPolicy.directDeadlineMs(
-                            candidate.hasIdentity(), transport,
+                    candidate.startProtocol(
+                        protocol = pending.aetherProtocol,
+                        endpoint = pending.aetherEndpoint,
+                        deadlineMs = AetherPolicy.protocolDeadlineMs(
+                            candidate.hasIdentity(), pending.aetherProtocol,
                         ),
                         isCurrent = { TunnelBus.isCurrent(gen) },
                         socketRegistry = probeSockets,
@@ -576,11 +574,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     return null
                 } catch (e: Exception) {
                     store.appendDiagnostic(
-                        "watchdog aether-only: $transport failed attempt=$attempt: " +
+                        "watchdog aether-only: protocol=${pending.aetherProtocol.key} " +
+                            "failed attempt=$attempt: " +
                             Redact.text(e.message ?: e.javaClass.simpleName)
                     )
                     null
-                } ?: continue
+                } ?: return@run
                 if (!TunnelBus.isCurrent(gen)) {
                     candidate.stop()
                     return null
@@ -596,7 +595,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (started) {
                     aetherChain = candidate
                     store.appendDiagnostic(
-                        "watchdog aether-only: reconnected transport=$transport " +
+                        "watchdog aether-only: reconnected " +
+                            "protocol=${pending.aetherProtocol.key} " +
                             "ip=${trace.ip} attempt=$attempt"
                     )
                     return trace.ip
@@ -1299,6 +1299,12 @@ object PendingConfig {
         val testProxyIp: String? = null,
         val testProxyPort: Int = 0,
         val testAetherDeadlineMs: Long = 0,
+        // beta.14 Aether-tab snapshot: exact protocol + pinned
+        // scanned endpoint, frozen at connect time so the watchdog
+        // reconnects the same way even if the user changes the
+        // selection while connected.
+        val aetherProtocol: AetherProtocol = AetherProtocol.MASQUE_H2,
+        val aetherEndpoint: String? = null,
     )
 
     @Volatile private var pending: Config? = null
@@ -1310,6 +1316,8 @@ object PendingConfig {
 
 class RealTunnelController(private val context: Context) : TunnelController {
     override fun connectAether(allowLan: Boolean) {
+        val store = Store(context)
+        val protocol = store.aetherProtocol
         PendingConfig.put(
             PendingConfig.Config(
                 centerKey = AETHER_CENTER_KEY,
@@ -1318,6 +1326,8 @@ class RealTunnelController(private val context: Context) : TunnelController {
                 creds = null,
                 allowLan = allowLan,
                 mode = TunnelMode.AETHER_ONLY,
+                aetherProtocol = protocol,
+                aetherEndpoint = store.endpointFor(protocol),
             )
         )
         startService()
@@ -1354,3 +1364,13 @@ class RealTunnelController(private val context: Context) : TunnelController {
             .onFailure { TunnelBus.force(ConnectionState.Disconnected) }
     }
 }
+
+/** Human label for a protocol, used in failure messages. */
+fun protocolLabel(protocol: AetherProtocol, lang: String): String =
+    when (protocol) {
+        AetherProtocol.MASQUE_H2 -> "MASQUE HTTP/2"
+        AetherProtocol.MASQUE_H3 -> "MASQUE HTTP/3"
+        AetherProtocol.WIREGUARD -> "WireGuard"
+        AetherProtocol.GOOL -> if (lang == "en") "gool (WireGuard in MASQUE)" else "gool (وایرگارد در MASQUE)"
+        AetherProtocol.MIM -> if (lang == "en") "mim (MASQUE in MASQUE)" else "mim (MASQUE در MASQUE)"
+    }

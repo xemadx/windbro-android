@@ -57,6 +57,73 @@ object AetherInfo {
 class AetherException(message: String) : Exception(message)
 class AetherCancelled : Exception("cancelled")
 
+/**
+ * Selectable Aether protocols (beta.14). Every protocol except
+ * Tor/Psiphon is offered, exactly as ordered; the selected protocol
+ * is the one that connects — no silent switch to another protocol.
+ * MASQUE HTTP/2 is the default (proven on Emad's phone in beta.13).
+ * gool (WireGuard inside MASQUE) and mim (MASQUE inside MASQUE) ride
+ * the HTTP/2 carrier (`--h2`, supported by the core for both hops)
+ * so they stay TCP-based on filtered networks; WireGuard and
+ * MASQUE HTTP/3 are UDP-based and need UDP to pass.
+ */
+enum class AetherProtocol(val key: String) {
+    MASQUE_H2("masque_h2"),
+    MASQUE_H3("masque_h3"),
+    WIREGUARD("wireguard"),
+    GOOL("gool"),
+    MIM("mim");
+
+    /** Core flags selecting this protocol. */
+    fun flags(): List<String> = when (this) {
+        MASQUE_H2 -> listOf("--masque", "--h2")
+        MASQUE_H3 -> listOf("--masque", "--h3")
+        WIREGUARD -> listOf("--wg")
+        GOOL -> listOf("--gool", "--h2")
+        MIM -> listOf("--mim", "--h2")
+    }
+
+    /** Flag that pins a scanned endpoint for the next connect:
+     *  MASQUE/gool name the MASQUE gateway with `--peer`, WireGuard
+     *  its endpoint with `--wg-peer`, mim its outer hop with
+     *  `--mim-outer` (verified against the Aether v2.5.0 source). */
+    fun peerFlag(): String = when (this) {
+        WIREGUARD -> "--wg-peer"
+        MIM -> "--mim-outer"
+        else -> "--peer"
+    }
+
+    companion object {
+        fun fromKey(key: String?): AetherProtocol =
+            entries.firstOrNull { it.key == key } ?: MASQUE_H2
+    }
+}
+
+/** Endpoint scan modes of the core (`--scan <mode>`), fastest to
+ *  most certain. `verified` is the real name; `--stealth` is only an
+ *  alias in the core. Every mode verifies candidates with a real
+ *  handshake + data-plane probe; ironclad additionally opens a full
+ *  tunnel and makes a genuine request through each finalist. */
+enum class AetherScanMode(val key: String) {
+    TURBO("turbo"),
+    BALANCED("balanced"),
+    THOROUGH("thorough"),
+    VERIFIED("verified"),
+    IRONCLAD("ironclad");
+
+    companion object {
+        fun fromKey(key: String?): AetherScanMode =
+            entries.firstOrNull { it.key == key } ?: TURBO
+    }
+}
+
+/** One scanned endpoint with its real handshake round-trip. */
+data class ScanResult(
+    val endpoint: String,
+    val rttMs: Double,
+    val best: Boolean = false,
+)
+
 /** Pure policy helpers (unit-tested). */
 object AetherPolicy {
     /** After an Aether failure on a given center, skip Aether for
@@ -136,6 +203,150 @@ object AetherPolicy {
             DirectTransport.H2 -> if (hasIdentity) 60_000L else 90_000L
             DirectTransport.H3 -> 45_000L
         }
+
+    /** beta.14: exact selected protocol, direct (no upstream).
+     *  --tls-verify mandatory, ECH never passed. A saved scanned
+     *  [endpoint] is pinned with the protocol's peer flag so the
+     *  next connect really uses that IP and skips the scan; an
+     *  invalid endpoint is dropped rather than handed to the core. */
+    fun buildProtocolArgs(
+        binaryPath: String,
+        socksPort: Int,
+        configPath: String,
+        protocol: AetherProtocol,
+        endpoint: String? = null,
+    ): List<String> {
+        val args = mutableListOf(binaryPath)
+        args += protocol.flags()
+        args += listOf("--scan", "turbo", "-4", "--tls-verify")
+        if (!endpoint.isNullOrBlank() && isValidEndpoint(endpoint)) {
+            args += listOf(protocol.peerFlag(), endpoint.trim())
+        }
+        args += listOf(
+            "--bind", "127.0.0.1:$socksPort",
+            "--config", configPath,
+            "--quick-reconnect",
+            "--startup-secs", "45",
+            "--log-level", "info",
+        )
+        return args
+    }
+
+    /** Scanner run: same protocol, the chosen `--scan` mode, fresh
+     *  scan (`--no-quick-reconnect`), never a pinned endpoint — the
+     *  whole point is a real handshake sweep. The core then goes on
+     *  to connect; Badban stops it once the best endpoint is known. */
+    fun buildScanArgs(
+        binaryPath: String,
+        socksPort: Int,
+        configPath: String,
+        protocol: AetherProtocol,
+        mode: AetherScanMode,
+    ): List<String> {
+        val args = mutableListOf(binaryPath)
+        args += protocol.flags()
+        args += listOf("--scan", mode.key, "-4", "--tls-verify")
+        args += listOf(
+            "--bind", "127.0.0.1:$socksPort",
+            "--config", configPath,
+            "--no-quick-reconnect",
+            "--startup-secs", "45",
+            "--log-level", "info",
+        )
+        return args
+    }
+
+    /** Per-protocol connect deadline. Nested protocols register a
+     *  second identity inside the first tunnel on first run, so
+     *  they get more room; a dead network still fails honestly. */
+    fun protocolDeadlineMs(hasIdentity: Boolean, protocol: AetherProtocol): Long =
+        when (protocol) {
+            AetherProtocol.MASQUE_H2 -> if (hasIdentity) 60_000L else 90_000L
+            AetherProtocol.MASQUE_H3 -> if (hasIdentity) 60_000L else 90_000L
+            AetherProtocol.WIREGUARD -> if (hasIdentity) 60_000L else 90_000L
+            AetherProtocol.GOOL -> if (hasIdentity) 90_000L else 150_000L
+            AetherProtocol.MIM -> if (hasIdentity) 90_000L else 150_000L
+        }
+
+    /** Overall scanner budget per mode (the core has its own inner
+     *  deadlines; this is Badban's outer bound). */
+    fun scanTimeoutMs(mode: AetherScanMode): Long = when (mode) {
+        AetherScanMode.TURBO -> 120_000L
+        AetherScanMode.BALANCED -> 240_000L
+        AetherScanMode.THOROUGH -> 360_000L
+        AetherScanMode.VERIFIED -> 360_000L
+        AetherScanMode.IRONCLAD -> 600_000L
+    }
+
+    /** `ip:port` (or `[ipv6]:port`) with a real port. The port is
+     *  required: which port passes is exactly what differs between
+     *  networks, so Badban never invents one. */
+    fun isValidEndpoint(endpoint: String): Boolean {
+        val parsed = parseConnectAuthority(endpoint.trim()) ?: return false
+        val host = parsed.first
+        return SingBoxConfig.isIpv4(host) || host.contains(':')
+    }
+
+    private val scanLineRegex = Regex(
+        """(candidate ok|best gateway|wg candidate ok|wg endpoint)\s+(\S+)\s+rtt=([0-9]+(?:\.[0-9]+)?)(ns|µs|us|ms|s)\b"""
+    )
+    private val wgSelectedRegex = Regex(
+        """selected WireGuard endpoint\s+(\S+)"""
+    )
+
+    /**
+     * Parses one core scanner log line (formats verified against
+     * the Aether v2.5.0 source and the earlier prototype run):
+     * `[+] candidate ok <IP:port> rtt=...`,
+     * `[+] best gateway <IP:port> rtt=...`,
+     * `[+] wg candidate ok ...`, `[+] wg endpoint ...`.
+     * RTT is a Rust Duration debug value (ns/µs/ms/s).
+     */
+    fun parseScanLine(line: String): ScanResult? {
+        scanLineRegex.find(line)?.let { match ->
+            val endpoint = match.groupValues[2]
+            if (!isValidEndpoint(endpoint)) return null
+            val value = match.groupValues[3].toDoubleOrNull() ?: return null
+            val rttMs = when (match.groupValues[4]) {
+                "ns" -> value / 1_000_000.0
+                "µs", "us" -> value / 1_000.0
+                "ms" -> value
+                "s" -> value * 1_000.0
+                else -> return null
+            }
+            val kind = match.groupValues[1]
+            return ScanResult(
+                endpoint = endpoint,
+                rttMs = rttMs,
+                best = kind == "best gateway" || kind == "wg endpoint",
+            )
+        }
+        wgSelectedRegex.find(line)?.let { match ->
+            val endpoint = match.groupValues[1]
+            if (isValidEndpoint(endpoint)) {
+                return ScanResult(endpoint = endpoint, rttMs = 0.0, best = true)
+            }
+        }
+        return null
+    }
+
+    /** Dedup by endpoint (keep the fastest sighting), fastest first;
+     *  a `best` sighting marks the endpoint as the core's pick. */
+    fun mergeScanResults(results: List<ScanResult>): List<ScanResult> {
+        val byEndpoint = linkedMapOf<String, ScanResult>()
+        for (result in results) {
+            val current = byEndpoint[result.endpoint]
+            byEndpoint[result.endpoint] = when {
+                current == null -> result
+                result.rttMs > 0 && (current.rttMs == 0.0 || result.rttMs < current.rttMs) ->
+                    result.copy(best = result.best || current.best)
+                else -> current.copy(best = current.best || result.best)
+            }
+        }
+        return byEndpoint.values.sortedWith(
+            compareBy<ScanResult> { if (it.rttMs > 0) it.rttMs else Double.MAX_VALUE }
+        )
+    }
 }
 
 /** Parsed Cloudflare trace (exit IP + warp status). */
@@ -449,8 +660,15 @@ class AetherChain(
 
     fun isAlive(): Boolean = process?.isAlive == true
 
-    fun hasIdentity(): Boolean =
-        File(File(context.filesDir, "aether"), "aether-masque.toml").exists()
+    /** Any provisioned identity (MASQUE, WireGuard, gool inner…)
+     *  counts: first-run registration is the slow part. */
+    fun hasIdentity(): Boolean {
+        val dir = File(context.filesDir, "aether")
+        return dir.listFiles()?.any { file ->
+            file.name.startsWith("aether") && file.name.endsWith(".toml") &&
+                !file.name.contains("lastconn")
+        } == true
+    }
 
     /** Combined mode: Aether through the Windscribe proxy bridge. */
     fun start(
@@ -517,6 +735,38 @@ class AetherChain(
             onEvent(
                 "aether starting v${AetherInfo.VERSION} direct transport=$transport " +
                     "socks=127.0.0.1:$socksPort identity=${hasIdentity()}"
+            )
+            return launch(args, workDir, deadlineMs, isCurrent, socketRegistry)
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
+    }
+
+    /** beta.14: direct connect with the exact selected protocol
+     *  and, when saved, the scanned endpoint pinned for it. */
+    fun startProtocol(
+        protocol: AetherProtocol,
+        endpoint: String?,
+        deadlineMs: Long,
+        isCurrent: () -> Boolean,
+        socketRegistry: MutableSet<Socket>? = null,
+    ): WarpTrace {
+        val binary = binaryFile()
+        val workDir = File(context.filesDir, "aether").apply { mkdirs() }
+        try {
+            socksPort = freePort()
+            val args = AetherPolicy.buildProtocolArgs(
+                binaryPath = binary.absolutePath,
+                socksPort = socksPort,
+                configPath = File(workDir, "aether.toml").absolutePath,
+                protocol = protocol,
+                endpoint = endpoint,
+            )
+            onEvent(
+                "aether starting v${AetherInfo.VERSION} protocol=${protocol.key} " +
+                    "endpoint=${endpoint ?: "scan"} socks=127.0.0.1:$socksPort " +
+                    "identity=${hasIdentity()}"
             )
             return launch(args, workDir, deadlineMs, isCurrent, socketRegistry)
         } catch (e: Exception) {
@@ -634,4 +884,130 @@ class AetherChain(
         ServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1")).use {
             it.localPort
         }
+}
+
+/**
+ * Endpoint scanner (beta.14): runs the unmodified core with
+ * `--scan <mode>` for the selected protocol and reads its log —
+ * the same approach PattNG uses, written from scratch here (no
+ * GPL code copied). Candidates are verified by the core with a
+ * real handshake + data-plane probe, so every result is an
+ * endpoint that actually answered, with its real RTT.
+ *
+ * The core goes on to connect after scanning; Badban stops the
+ * process as soon as the best endpoint is known (plus a short
+ * grace to collect late candidates). Scanning is blocked by the
+ * UI while a tunnel is live: a scan inside a live tunnel would
+ * measure the tunnel, not the network.
+ */
+class EndpointScanner(
+    private val context: Context,
+    private val onLog: (String) -> Unit = {},
+    private val onResult: (ScanResult) -> Unit = {},
+) {
+    @Volatile private var process: Process? = null
+    @Volatile private var cancelled = false
+
+    fun cancel() {
+        cancelled = true
+        val proc = process
+        if (proc != null) {
+            runCatching { proc.destroy() }
+            Thread {
+                runCatching { proc.waitFor() }
+                if (proc.isAlive) runCatching { proc.destroyForcibly() }
+            }.apply { isDaemon = true; name = "badban-scan-kill" }.start()
+        }
+    }
+
+    /**
+     * Blocking scan. Returns merged results fastest-first (empty
+     * when nothing answered). Throws [AetherCancelled] on cancel,
+     * [AetherException] when the core cannot even start.
+     */
+    fun scan(
+        protocol: AetherProtocol,
+        mode: AetherScanMode,
+        timeoutMs: Long = AetherPolicy.scanTimeoutMs(mode),
+    ): List<ScanResult> {
+        cancelled = false
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libaether.so")
+        if (!binary.exists()) {
+            throw AetherException("aether binary missing from native library dir")
+        }
+        val workDir = File(context.filesDir, "aether").apply { mkdirs() }
+        val socksPort = ServerSocket(
+            0, 1, java.net.InetAddress.getByName("127.0.0.1")
+        ).use { it.localPort }
+        val args = AetherPolicy.buildScanArgs(
+            binaryPath = binary.absolutePath,
+            socksPort = socksPort,
+            configPath = File(workDir, "aether.toml").absolutePath,
+            protocol = protocol,
+            mode = mode,
+        )
+        val builder = ProcessBuilder(args)
+            .directory(workDir)
+            .redirectErrorStream(true)
+        builder.environment()["HOME"] = workDir.absolutePath
+        builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
+        builder.environment()["AETHER_TLS_VERIFY"] = "1"
+        builder.environment().remove("AETHER_ECH")
+        val proc = builder.start()
+        process = proc
+        onLog("scan start protocol=${protocol.key} mode=${mode.key}")
+        val found = mutableListOf<ScanResult>()
+        val deadlineAt = System.currentTimeMillis() + timeoutMs
+        var bestAtMs = 0L
+        // Watchdog: outer timeout + stop shortly after the best
+        // endpoint is known (the core would otherwise connect).
+        val watchdog = Thread {
+            while (proc.isAlive) {
+                val now = System.currentTimeMillis()
+                val bestAt = bestAtMs
+                if (cancelled || now >= deadlineAt ||
+                    (bestAt > 0 && now - bestAt >= BEST_GRACE_MS)
+                ) {
+                    runCatching { proc.destroy() }
+                    val waiter = Thread { runCatching { proc.waitFor() } }
+                        .apply { isDaemon = true }
+                    waiter.start()
+                    runCatching { waiter.join(2_000) }
+                    if (proc.isAlive) runCatching { proc.destroyForcibly() }
+                    break
+                }
+                Thread.sleep(200)
+            }
+        }.apply { isDaemon = true; name = "badban-scan-watchdog" }
+        watchdog.start()
+        try {
+            proc.inputStream.bufferedReader().forEachLine { line ->
+                val clean = Redact.text(line)
+                onLog(clean)
+                android.util.Log.i("BadbanScan", clean)
+                AetherPolicy.parseScanLine(clean)?.let { result ->
+                    synchronized(found) { found += result }
+                    onResult(result)
+                    if (result.best && bestAtMs == 0L) {
+                        bestAtMs = System.currentTimeMillis()
+                    }
+                }
+            }
+        } finally {
+            runCatching { proc.waitFor() }
+            process = null
+        }
+        if (cancelled) throw AetherCancelled()
+        val merged = synchronized(found) { AetherPolicy.mergeScanResults(found) }
+        onLog(
+            "scan done protocol=${protocol.key} mode=${mode.key} " +
+                "results=${merged.size} best=${merged.firstOrNull()?.endpoint ?: "none"}"
+        )
+        return merged
+    }
+
+    companion object {
+        /** Collect late candidates briefly after the best is known. */
+        const val BEST_GRACE_MS = 2_500L
+    }
 }

@@ -176,6 +176,51 @@ class Store(context: Context) {
         prefs.edit().remove(KEY_AETHER_FAIL_AT).remove(KEY_AETHER_FAIL_CENTER).apply()
     }
 
+    /** Selected Aether protocol (beta.14). Default MASQUE HTTP/2 —
+     *  the exact beta.13 behaviour for existing installs. */
+    var aetherProtocol: AetherProtocol
+        get() = AetherProtocol.fromKey(prefs.getString(KEY_AETHER_PROTOCOL, null))
+        set(value) { prefs.edit().putString(KEY_AETHER_PROTOCOL, value.key).apply() }
+
+    /** Selected endpoint scan mode (beta.14). Default turbo. */
+    var aetherScanMode: AetherScanMode
+        get() = AetherScanMode.fromKey(prefs.getString(KEY_AETHER_SCAN_MODE, null))
+        set(value) { prefs.edit().putString(KEY_AETHER_SCAN_MODE, value.key).apply() }
+
+    /** Saved scanned endpoint, tagged with the protocol it was
+     *  scanned for: a MASQUE gateway is not a WireGuard endpoint,
+     *  so it is only pinned when the same protocol connects. */
+    val savedEndpoint: String?
+        get() = prefs.getString(KEY_AETHER_ENDPOINT, null)
+            ?.takeIf { AetherPolicy.isValidEndpoint(it) }
+
+    val savedEndpointProtocol: AetherProtocol?
+        get() = prefs.getString(KEY_AETHER_ENDPOINT_PROTOCOL, null)
+            ?.let { AetherProtocol.fromKey(it) }
+
+    val savedEndpointRttMs: Double
+        get() = prefs.getFloat(KEY_AETHER_ENDPOINT_RTT, 0f).toDouble()
+
+    fun endpointFor(protocol: AetherProtocol): String? =
+        savedEndpoint?.takeIf { savedEndpointProtocol == protocol }
+
+    fun saveEndpoint(protocol: AetherProtocol, endpoint: String, rttMs: Double) {
+        if (!AetherPolicy.isValidEndpoint(endpoint)) return
+        prefs.edit()
+            .putString(KEY_AETHER_ENDPOINT, endpoint.trim())
+            .putString(KEY_AETHER_ENDPOINT_PROTOCOL, protocol.key)
+            .putFloat(KEY_AETHER_ENDPOINT_RTT, rttMs.toFloat())
+            .apply()
+    }
+
+    fun clearEndpoint() {
+        prefs.edit()
+            .remove(KEY_AETHER_ENDPOINT)
+            .remove(KEY_AETHER_ENDPOINT_PROTOCOL)
+            .remove(KEY_AETHER_ENDPOINT_RTT)
+            .apply()
+    }
+
     var favorites: Set<String>
         get() = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
         set(value) { prefs.edit().putStringSet(KEY_FAVORITES, value).apply() }
@@ -235,6 +280,11 @@ class Store(context: Context) {
         private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_AETHER_FAIL_AT = "aether_fail_at"
         private const val KEY_AETHER_FAIL_CENTER = "aether_fail_center"
+        private const val KEY_AETHER_PROTOCOL = "aether_protocol"
+        private const val KEY_AETHER_SCAN_MODE = "aether_scan_mode"
+        private const val KEY_AETHER_ENDPOINT = "aether_endpoint"
+        private const val KEY_AETHER_ENDPOINT_PROTOCOL = "aether_endpoint_protocol"
+        private const val KEY_AETHER_ENDPOINT_RTT = "aether_endpoint_rtt"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_RECENT = "recent"
         private const val KEY_SELECTED = "selected_server"

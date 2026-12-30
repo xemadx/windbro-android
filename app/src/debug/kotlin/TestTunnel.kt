@@ -292,6 +292,11 @@ class TestTunnelReceiver : BroadcastReceiver() {
                         testProxyPort = port,
                         testAetherDeadlineMs =
                             intent.getLongExtra(EXTRA_AETHER_DEADLINE_MS, 0L),
+                        aetherProtocol = AetherProtocol.fromKey(
+                            intent.getStringExtra(EXTRA_PROTOCOL)
+                        ),
+                        aetherEndpoint = intent.getStringExtra(EXTRA_ENDPOINT)
+                            ?.takeIf { AetherPolicy.isValidEndpoint(it) },
                     )
                 )
                 context.startForegroundService(
@@ -319,5 +324,7 @@ class TestTunnelReceiver : BroadcastReceiver() {
         const val EXTRA_MODE = "mode"
         const val EXTRA_BLOCK_AETHER = "block_aether"
         const val EXTRA_AETHER_DEADLINE_MS = "aether_deadline_ms"
+        const val EXTRA_PROTOCOL = "protocol"
+        const val EXTRA_ENDPOINT = "endpoint"
     }
 }
