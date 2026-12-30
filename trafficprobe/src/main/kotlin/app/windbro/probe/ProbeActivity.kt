@@ -92,7 +92,13 @@ class ProbeActivity : Activity() {
         )
         val directWarp = directTrace.lineSequence()
             .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
-        val speed = downloadSpeed()
+        var speed = downloadSpeed()
+        if (speed.contains("DOWN_ERROR") ||
+            (Regex("DOWN_BYTES=(\\d+)").find(speed)?.groupValues?.get(1)
+                ?.toLongOrNull() ?: 0L) < 500_000L
+        ) {
+            speed = downloadSpeed()
+        }
         return "AETHER host=$host DNS=${fakeIp.hostAddress} WARP=$warp " +
             "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp " +
             "TRACE_MS=$traceMs UDP_MS=$udpMs $speed"

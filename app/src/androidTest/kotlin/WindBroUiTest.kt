@@ -238,7 +238,13 @@ class WindBroUiTest {
     fun serverListFlagsSearchAndPing() {
         launch()
         login()
-        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.onNodeWithTag("selected_server_card").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("server_list")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("server_list").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("flag NL").assertIsDisplayed()
         screenshot("04-servers")
@@ -257,7 +263,9 @@ class WindBroUiTest {
         screenshot("06-servers-ping")
         composeRule.onNodeWithTag("fastest_button").performClick()
         composeRule.onNodeWithTag("back_button").performClick()
-        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .assertIsDisplayed()
     }
 
     @Test
@@ -447,7 +455,13 @@ class WindBroUiTest {
     fun serverSelectDoesNotAutoConnectExplicitButtonDoes() {
         launch()
         login()
-        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.onNodeWithTag("selected_server_card").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("server_list")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("server_list").assertIsDisplayed()
         composeRule.onNodeWithTag("server_search_field").performTextInput("Tokyo")
         composeRule.waitForIdle()

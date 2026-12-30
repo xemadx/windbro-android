@@ -46,6 +46,8 @@ adb shell appops get app.windbro ACTIVATE_VPN || true
 gradle :app:connectedDebugAndroidTest --stacktrace
 TEST_STATUS=$?
 adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"
+adb pull /sdcard/Android/data/app.windbro/files/protocol-results.txt screenshots/ || echo "no protocol results pulled"
+cat screenshots/protocol-results.txt || true
 adb logcat -d > logcat.txt || true
 ls -lh screenshots/ || true
 if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then

@@ -175,11 +175,10 @@ class TunnelTrafficTest {
      *  probe readback, so log lines alone are not evidence). */
     private fun recordEvidence(line: String) {
         android.util.Log.i("BadbanTest", line)
-        val safe = line.replace("'", " ")
-        shell(
-            "mkdir -p /sdcard/Pictures/WindBroScreenshots && " +
-                "echo '$safe' >> /sdcard/Pictures/WindBroScreenshots/protocol-results.txt"
-        )
+        runCatching {
+            val dir = context.getExternalFilesDir(null) ?: return
+            java.io.File(dir, "protocol-results.txt").appendText(line + "\n")
+        }
     }
 
     private fun protocolFullCycle(protocol: AetherProtocol) {
