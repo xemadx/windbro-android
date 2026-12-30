@@ -981,7 +981,8 @@ class EndpointScanner(
         }.apply { isDaemon = true; name = "badban-scan-watchdog" }
         watchdog.start()
         try {
-            proc.inputStream.bufferedReader().forEachLine { line ->
+            try {
+                proc.inputStream.bufferedReader().forEachLine { line ->
                 val clean = Redact.text(line)
                 onLog(clean)
                 android.util.Log.i("BadbanScan", clean)
@@ -991,6 +992,18 @@ class EndpointScanner(
                     if (result.best && bestAtMs == 0L) {
                         bestAtMs = System.currentTimeMillis()
                     }
+                    }
+                }
+            } catch (e: java.io.IOException) {
+                // Android interrupts the blocking pipe read when we
+                // destroy the core ourselves (best found / timeout /
+                // cancel). Results already collected stay valid;
+                // only a read failure with the process still alive
+                // and no stop requested is a real error.
+                if (!cancelled && proc.isAlive && bestAtMs == 0L &&
+                    System.currentTimeMillis() < deadlineAt
+                ) {
+                    throw e
                 }
             }
         } finally {

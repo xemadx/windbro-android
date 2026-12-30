@@ -172,12 +172,37 @@ class TunnelTrafficTest {
     /** Append one evidence line to a file in the screenshots dir,
      *  which CI pulls as an artifact (logcat gets cleared by the
      *  probe readback, so log lines alone are not evidence). */
+    private val evidenceLines = mutableListOf<String>()
+
     private fun recordEvidence(line: String) {
         android.util.Log.i("BadbanTest", line)
-        // /sdcard/Download survives the post-test uninstall (app
-        // external files do not); CI pulls it as evidence.
-        val safe = line.replace("'", " ").replace("\n", " ")
-        shell("echo '$safe' >> /sdcard/Download/protocol-results.txt")
+        synchronized(evidenceLines) { evidenceLines += line }
+    }
+
+    /** Write collected evidence via MediaStore into the screenshots
+     *  folder: it survives the post-test uninstall and CI pulls it
+     *  with the screenshots. */
+    private fun flushEvidence(name: String) {
+        val lines = synchronized(evidenceLines) {
+            evidenceLines.toList().also { evidenceLines.clear() }
+        }
+        if (lines.isEmpty()) return
+        runCatching {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+                put(android.provider.MediaStore.Images.Media.MIME_TYPE, "text/plain")
+                put(
+                    android.provider.MediaStore.Images.Media.RELATIVE_PATH,
+                    "Pictures/WindBroScreenshots",
+                )
+            }
+            val uri = context.contentResolver.insert(
+                android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values,
+            ) ?: return
+            context.contentResolver.openOutputStream(uri)?.use { out ->
+                out.write(lines.joinToString("\n").toByteArray(Charsets.UTF_8))
+            }
+        }
     }
 
     private fun protocolFullCycle(protocol: AetherProtocol) {
@@ -218,6 +243,7 @@ class TunnelTrafficTest {
                 "PROTOCOL_RESULT ${protocol.key}=failed-to-connect " +
                     "endpoint=${endpoint ?: "none"} connect_ms=$connectMs",
             )
+            flushEvidence("protocol-${protocol.key}.txt")
             return
         }
         assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
@@ -240,6 +266,7 @@ class TunnelTrafficTest {
         recordEvidence(
             "PROTOCOL_RESULT ${protocol.key}=traffic-ok ip=${connected.publicIp}",
         )
+        flushEvidence("protocol-${protocol.key}.txt")
     }
 
     @Before fun setUp() {
