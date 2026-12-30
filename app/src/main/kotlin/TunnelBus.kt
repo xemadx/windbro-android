@@ -56,9 +56,16 @@ object TunnelBus {
 }
 
 interface TunnelController {
-    fun connect(center: DataCenter, creds: ProxyCreds, allowLan: Boolean, aetherEnabled: Boolean)
+    /** Aether tab: direct MASQUE/WARP, no account. */
+    fun connectAether(allowLan: Boolean)
+    /** Windscribe tab: [combined] = Windscribe+Aether (UDP), else TCP-only. */
+    fun connectWindscribe(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean, combined: Boolean,
+    )
     fun disconnect()
 }
+
+const val AETHER_CENTER_KEY = "aether"
 
 /** Deterministic fake used by instrumented tests and previews. It walks
  *  the same state machine, including the probe step, and honours the
@@ -68,23 +75,32 @@ class FakeTunnelController(
     private val probeIp: String = "203.0.113.7",
     private val delayMs: Long = 350,
 ) : TunnelController {
-    override fun connect(
-        center: DataCenter, creds: ProxyCreds, allowLan: Boolean, aetherEnabled: Boolean,
-    ) {
+    override fun connectAether(allowLan: Boolean) =
+        startFake(AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY)
+
+    override fun connectWindscribe(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean, combined: Boolean,
+    ) = startFake(
+        center.key,
+        if (combined) TunnelMode.WINDSCRIBE_AETHER else TunnelMode.WINDSCRIBE_TCP,
+    )
+
+    private fun startFake(centerKey: String, mode: TunnelMode) {
         val epoch = TunnelBus.beginAttempt()
-        if (!TunnelBus.transition(ConnectionState.Connecting(center.key))) {
-            TunnelBus.force(ConnectionState.Connecting(center.key))
+        if (!TunnelBus.transition(ConnectionState.Connecting(centerKey, mode))) {
+            TunnelBus.force(ConnectionState.Connecting(centerKey, mode))
         }
         Thread {
             Thread.sleep(delayMs)
             if (!TunnelBus.isCurrent(epoch)) return@Thread
-            if (!TunnelBus.transition(ConnectionState.Probing(center.key))) return@Thread
+            if (!TunnelBus.transition(ConnectionState.Probing(centerKey, mode))) return@Thread
             Thread.sleep(delayMs)
             if (!TunnelBus.isCurrent(epoch)) return@Thread
             TunnelBus.transition(
                 ConnectionState.Connected(
-                    center.key, probeIp, System.currentTimeMillis(),
-                    viaAether = aetherEnabled,
+                    centerKey, probeIp, System.currentTimeMillis(),
+                    viaAether = mode != TunnelMode.WINDSCRIBE_TCP,
+                    mode = mode,
                 )
             )
         }.apply { isDaemon = true }.start()

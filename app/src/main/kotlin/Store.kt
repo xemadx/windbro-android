@@ -125,13 +125,30 @@ class Store(context: Context) {
         get() = prefs.getBoolean(KEY_ALLOW_LAN, false)
         set(value) { prefs.edit().putBoolean(KEY_ALLOW_LAN, value).apply() }
 
-    /** Aether/MASQUE mode (UDP via WARP). Default ON in beta.11:
+    /** Active client tab (beta.12). Default AETHER: Badban is a
+     *  complete Aether client first; Windscribe is added on its tab.
+     *  Existing installs keep their Windscribe session/server and can
+     *  switch tabs; the choice is remembered. */
+    var activeTab: ClientTab
+        get() = if (prefs.getString(KEY_ACTIVE_TAB, null) == "windscribe") {
+            ClientTab.WINDSCRIBE
+        } else {
+            ClientTab.AETHER
+        }
+        set(value) {
+            prefs.edit().putString(
+                KEY_ACTIVE_TAB,
+                if (value == ClientTab.WINDSCRIBE) "windscribe" else "aether",
+            ).apply()
+        }
+
+    /** Windscribe+Aether combined mode (UDP via WARP). Default ON:
      *  the chain is proven end-to-end and any Aether/WARP failure
      *  falls back automatically to the TCP-only Windscribe tunnel,
      *  so the worst case is the old behaviour plus one bounded
      *  connect delay. The exit IP becomes the WARP exit and the UI
      *  says so. Turning it off restores exact beta.10 behaviour. */
-    var aetherEnabled: Boolean
+    var windscribeCombined: Boolean
         get() = prefs.getBoolean(KEY_AETHER, true)
         set(value) {
             prefs.edit().putBoolean(KEY_AETHER, value).apply()
@@ -215,6 +232,7 @@ class Store(context: Context) {
         private const val KEY_LANG = "lang"
         private const val KEY_ALLOW_LAN = "allow_lan"
         private const val KEY_AETHER = "aether_enabled"
+        private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_AETHER_FAIL_AT = "aether_fail_at"
         private const val KEY_AETHER_FAIL_CENTER = "aether_fail_center"
         private const val KEY_FAVORITES = "favorites"

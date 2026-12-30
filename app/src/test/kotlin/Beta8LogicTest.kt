@@ -122,21 +122,31 @@ class Beta8LogicTest {
 
     @Test fun tileActionDecisions() {
         val off = ConnectionState.Disconnected
+        // Aether tab (default): no account, no server needed.
         assertEquals(
             TileLogic.Action.CONNECT,
-            TileLogic.actionFor(off, hasSession = true, hasSelectedServer = true, vpnConsentGranted = true),
+            TileLogic.actionFor(off, hasSession = false, hasSelectedServer = false, vpnConsentGranted = true),
         )
         assertEquals(
             TileLogic.Action.OPEN_APP,
-            TileLogic.actionFor(off, hasSession = false, hasSelectedServer = true, vpnConsentGranted = true),
+            TileLogic.actionFor(off, hasSession = false, hasSelectedServer = false, vpnConsentGranted = false),
+        )
+        // Windscribe tab: session + selected server required.
+        assertEquals(
+            TileLogic.Action.CONNECT,
+            TileLogic.actionFor(off, true, true, true, ClientTab.WINDSCRIBE),
         )
         assertEquals(
             TileLogic.Action.OPEN_APP,
-            TileLogic.actionFor(off, hasSession = true, hasSelectedServer = false, vpnConsentGranted = true),
+            TileLogic.actionFor(off, false, true, true, ClientTab.WINDSCRIBE),
         )
         assertEquals(
             TileLogic.Action.OPEN_APP,
-            TileLogic.actionFor(off, hasSession = true, hasSelectedServer = true, vpnConsentGranted = false),
+            TileLogic.actionFor(off, true, false, true, ClientTab.WINDSCRIBE),
+        )
+        assertEquals(
+            TileLogic.Action.OPEN_APP,
+            TileLogic.actionFor(off, true, true, false, ClientTab.WINDSCRIBE),
         )
         // Disconnect wins from every busy/connected state.
         for (state in listOf(
@@ -164,13 +174,19 @@ class Beta8LogicTest {
     @Test fun tilePresentationMirrorsState() {
         val connected = TileLogic.presentation(
             ConnectionState.Connected("k", "1.2.3.4", 0), "Netherlands · Canal", "fa",
+            ClientTab.WINDSCRIBE,
         )
         assertEquals(TileLogic.Visual.ACTIVE, connected.visual)
         assertEquals("Netherlands · Canal", connected.subtitle)
-        val busy = TileLogic.presentation(ConnectionState.Connecting("k"), "NL", "fa")
+        val busy = TileLogic.presentation(ConnectionState.Connecting("k"), "NL", "fa", ClientTab.WINDSCRIBE)
         assertEquals(TileLogic.Visual.ACTIVE, busy.visual) // tappable: disconnect wins
         assertTrue(busy.subtitle.contains("اتصال"))
-        val off = TileLogic.presentation(ConnectionState.Disconnected, "NL · Canal", "fa")
+        val off = TileLogic.presentation(
+            ConnectionState.Disconnected, "NL · Canal", "fa", ClientTab.WINDSCRIBE,
+        )
+        // Aether tab subtitle names the active client.
+        val aetherOff = TileLogic.presentation(ConnectionState.Disconnected, null, "fa")
+        assertEquals("Aether · WARP", aetherOff.subtitle)
         assertEquals(TileLogic.Visual.INACTIVE, off.visual)
         assertEquals("NL · Canal", off.subtitle)
     }

@@ -34,7 +34,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            BackHandler(enabled = state.screen != Screen.MAIN && state.screen != Screen.LOGIN) {
+            BackHandler(enabled = state.screen != Screen.MAIN) {
                 vm.navigate(Screen.MAIN)
             }
 
@@ -80,7 +80,8 @@ class MainActivity : ComponentActivity() {
                     onRetryServers = { vm.loadServers() },
                     onLanguage = vm::setLanguage,
                     onAllowLan = vm::setAllowLan,
-                    onAetherEnabled = vm::setAetherEnabled,
+                    onWindscribeCombined = vm::setWindscribeCombined,
+                    onTab = vm::setTab,
                     onSignOut = vm::signOut,
                 )
             }

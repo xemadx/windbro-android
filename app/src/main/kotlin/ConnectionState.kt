@@ -1,11 +1,21 @@
 package app.windbro
 
+/** Which client tab is active on the main screen (beta.12). Aether is
+ *  the default client; Windscribe is added by signing in on its tab. */
+enum class ClientTab { AETHER, WINDSCRIBE }
+
+/** The three real tunnel shapes. AETHER_ONLY needs no account;
+ *  WINDSCRIBE_TCP is the classic TCP-only proxy tunnel;
+ *  WINDSCRIBE_AETHER carries Aether/WARP through the Windscribe
+ *  proxy so UDP works with a Windscribe exit path. */
+enum class TunnelMode { AETHER_ONLY, WINDSCRIBE_TCP, WINDSCRIBE_AETHER }
+
 /** Connection state machine. "Connected" is only reachable through
  *  Probing with a verified public IP — never straight from engine start. */
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
-    data class Connecting(val centerKey: String) : ConnectionState
-    data class Probing(val centerKey: String) : ConnectionState
+    data class Connecting(val centerKey: String, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
+    data class Probing(val centerKey: String, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
     /** [publicIp] is the real exit IP: the WARP exit in Aether mode
      *  ([viaAether] true, UDP active), otherwise the Windscribe exit.
      *  [fallback] true means Aether was enabled but failed and the
@@ -16,11 +26,13 @@ sealed interface ConnectionState {
         val sinceMs: Long,
         val viaAether: Boolean = false,
         val fallback: Boolean = false,
+        val mode: TunnelMode = if (viaAether) TunnelMode.WINDSCRIBE_AETHER
+        else TunnelMode.WINDSCRIBE_TCP,
     ) : ConnectionState
     /** Watchdog confirmed the tunnel died; reconnecting to the SAME pinned host. */
-    data class Reconnecting(val centerKey: String, val attempt: Int) : ConnectionState
+    data class Reconnecting(val centerKey: String, val attempt: Int, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
     data class Disconnecting(val centerKey: String?) : ConnectionState
-    data class Failed(val centerKey: String?, val message: String) : ConnectionState
+    data class Failed(val centerKey: String?, val message: String, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
 }
 
 object ConnectionTransitions {

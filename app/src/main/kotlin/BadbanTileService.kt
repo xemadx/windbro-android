@@ -46,6 +46,7 @@ class BadbanTileService : TileService() {
             hasSession = store.loadSession() != null,
             hasSelectedServer = store.loadSelected() != null,
             vpnConsentGranted = VpnService.prepare(this) == null,
+            tab = store.activeTab,
         )
         when (action) {
             TileLogic.Action.DISCONNECT -> {
@@ -56,11 +57,32 @@ class BadbanTileService : TileService() {
                 // Show "connecting" on the tile in the tap's own frame;
                 // credentials load in the background, cancellable by a
                 // second tap (disconnect) via the epoch guard.
-                val selected = store.loadSelected()
-                if (selected != null) {
+                if (store.activeTab == ClientTab.AETHER) {
                     TunnelBus.beginAttempt()
-                    if (!TunnelBus.transition(ConnectionState.Connecting(selected.key))) {
-                        TunnelBus.force(ConnectionState.Connecting(selected.key))
+                    if (!TunnelBus.transition(
+                            ConnectionState.Connecting(
+                                AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY,
+                            )
+                        )
+                    ) {
+                        TunnelBus.force(
+                            ConnectionState.Connecting(
+                                AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY,
+                            )
+                        )
+                    }
+                } else {
+                    val selected = store.loadSelected()
+                    if (selected != null) {
+                        val mode = if (store.windscribeCombined) {
+                            TunnelMode.WINDSCRIBE_AETHER
+                        } else {
+                            TunnelMode.WINDSCRIBE_TCP
+                        }
+                        TunnelBus.beginAttempt()
+                        if (!TunnelBus.transition(ConnectionState.Connecting(selected.key, mode))) {
+                            TunnelBus.force(ConnectionState.Connecting(selected.key, mode))
+                        }
                     }
                 }
                 updateTile()
@@ -108,6 +130,7 @@ class BadbanTileService : TileService() {
                 "${it.countryName} · ${it.title}"
             },
             lang = store.language,
+            tab = store.activeTab,
         )
         tile.state = when (presentation.visual) {
             TileLogic.Visual.ACTIVE -> Tile.STATE_ACTIVE
@@ -143,19 +166,29 @@ class BadbanTileService : TileService() {
 object TileConnector {
     suspend fun connect(context: Context) {
         val store = Store(context)
+        // The tile connects whichever tab is active: Aether needs no
+        // account; Windscribe uses the stored session + last server.
+        if (store.activeTab == ClientTab.AETHER) {
+            RealTunnelController(context).connectAether(store.allowLan)
+            return
+        }
         val session = store.loadSession() ?: return
         val selected = store.loadSelected() ?: return
         val epoch = TunnelBus.currentEpoch()
         try {
             val creds = RealRepository().getCredentials(session.authHash)
             if (!TunnelBus.isCurrent(epoch)) return
-            RealTunnelController(context).connect(selected, creds, store.allowLan, store.aetherEnabled)
+            RealTunnelController(context).connectWindscribe(
+                selected, creds, store.allowLan, store.windscribeCombined,
+            )
         } catch (e: Exception) {
             if (TunnelBus.isCurrent(epoch)) {
                 TunnelBus.force(
                     ConnectionState.Failed(
                         selected.key,
                         ErrorClassifier.friendly(e, store.language),
+                        if (store.windscribeCombined) TunnelMode.WINDSCRIBE_AETHER
+                        else TunnelMode.WINDSCRIBE_TCP,
                     )
                 )
             }

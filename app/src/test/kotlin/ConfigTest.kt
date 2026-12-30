@@ -140,6 +140,40 @@ class ConfigTest {
         }
     }
 
+    @Test fun aetherOnlyConfigNoHostNoCredsNoUdpReject() {
+        val config = SingBoxConfig.build(
+            emptyList(), null, allowLan = false,
+            logPath = "/data/engine.log", cachePath = "/data/cache.db",
+            aetherSocksPort = 1819, aetherOnly = true,
+        )
+        val text = config.toString()
+        assertEquals("proxy", config.getJSONObject("route").getString("final"))
+        val tun = config.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("gvisor", tun.getString("stack"))
+        assertEquals(1400, tun.getInt("mtu"))
+        val outbounds = config.getJSONArray("outbounds").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        assertEquals(1, outbounds.count { it.getString("type") == "socks" })
+        assertTrue(outbounds.none { it.getString("type") == "http" })
+        assertFalse(text.contains("\"network\":\"udp\""))
+        assertFalse(text.contains("password"))
+        assertFalse(text.contains("windscribe"))
+        assertTrue(text.contains("hijack-dns"))
+        // Aether-only with a host, or without socks, is rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                listOf(host("ams-001.windscribe.com")), null, false, "/l", "/c",
+                aetherSocksPort = 1819, aetherOnly = true,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                emptyList(), null, false, "/l", "/c", aetherOnly = true,
+            )
+        }
+    }
+
     @Test fun ipv4Validation() {
         assertTrue(SingBoxConfig.isIpv4("203.0.113.10"))
         assertFalse(SingBoxConfig.isIpv4("999.1.1.1"))

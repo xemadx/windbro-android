@@ -13,6 +13,7 @@ import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -28,6 +29,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -122,8 +124,9 @@ fun WindBroApp(
     onRetryServers: () -> Unit,
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
-    onAetherEnabled: (Boolean) -> Unit,
+    onWindscribeCombined: (Boolean) -> Unit,
     onSignOut: () -> Unit,
+    onTab: (ClientTab) -> Unit,
 ) {
     Box(
         modifier = Modifier
@@ -147,9 +150,10 @@ fun WindBroApp(
             label = "screen",
         ) { screen ->
             when (screen) {
-                Screen.LOGIN -> LoginScreen(state, onLogin, onCaptchaSubmit, onCaptchaRefresh, onLanguage)
                 Screen.MAIN -> MainScreen(
-                    state, connection, onConnectToggle, onNavigate, onRetryServers
+                    state, connection, onConnectToggle, onNavigate, onRetryServers,
+                    onTab, onLogin, onCaptchaSubmit, onCaptchaRefresh,
+                    onWindscribeCombined,
                 )
                 Screen.SERVERS -> ServersScreen(
                     state, connection, onNavigate, onSearch, onSelect,
@@ -157,7 +161,7 @@ fun WindBroApp(
                     onConnectToggle,
                 )
                 Screen.SETTINGS -> SettingsScreen(
-                    state, onNavigate, onLanguage, onAllowLan, onAetherEnabled, onSignOut
+                    state, onNavigate, onLanguage, onAllowLan, onSignOut
                 )
             }
         }
@@ -226,144 +230,127 @@ private fun LanguageToggle(lang: String, onLanguage: (String) -> Unit) {
 }
 
 @Composable
-private fun LoginScreen(
+private fun LoginCard(
     state: UiState,
     onLogin: (String, String, String) -> Unit,
     onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
     onCaptchaRefresh: () -> Unit,
-    onLanguage: (String) -> Unit,
 ) {
     val strings = state.strings
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var twoFactor by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            LanguageToggle(state.lang, onLanguage)
-        }
-        Spacer(Modifier.height(24.dp))
-        BrandHeader(strings)
-        Spacer(Modifier.height(32.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        ) {
-            Column(modifier = Modifier.padding(20.dp)) {
-                if (state.captcha != null) {
-                    Text(strings.captchaTitle, style = MaterialTheme.typography.titleLarge)
-                    Spacer(Modifier.height(12.dp))
-                    CaptchaView(state.captcha, strings, state.loggingIn, onCaptchaSubmit)
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(
-                        onClick = onCaptchaRefresh,
-                        enabled = !state.loggingIn,
-                        modifier = Modifier.fillMaxWidth().height(48.dp)
-                            .testTag("captcha_refresh")
-                            .semantics { contentDescription = "captcha refresh" },
-                        shape = RoundedCornerShape(14.dp),
-                    ) { Text(strings.captchaRefresh) }
-                } else {
-                    OutlinedTextField(
-                        value = username,
-                        onValueChange = { username = it },
-                        label = { Text(strings.username) },
-                        leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("username_field").semantics { contentDescription = "username field" },
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(strings.password) },
-                        leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
-                        trailingIcon = {
-                            IconButton(onClick = { passwordVisible = !passwordVisible }) {
-                                Icon(
-                                    if (passwordVisible) Icons.Filled.VisibilityOff
-                                    else Icons.Filled.Visibility,
-                                    contentDescription = null,
-                                )
-                            }
-                        },
-                        visualTransformation = if (passwordVisible) VisualTransformation.None
-                        else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("password_field").semantics { contentDescription = "password field" },
-                    )
-                    Spacer(Modifier.height(14.dp))
-                    val twoFactorError =
-                        state.loginErrorKind == LoginErrorKind.TWO_FACTOR
-                    OutlinedTextField(
-                        value = twoFactor,
-                        onValueChange = { twoFactor = it.filter { c -> c.isDigit() }.take(10) },
-                        label = { Text(strings.twoFactor) },
-                        isError = twoFactorError,
-                        supportingText = if (twoFactorError) {
-                            { Text(strings.twoFactorError) }
-                        } else {
-                            null
-                        },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("two_factor_field").semantics { contentDescription = "two factor field" },
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Button(
-                        onClick = { onLogin(username, password, twoFactor) },
-                        enabled = !state.loggingIn && username.isNotBlank() && password.isNotEmpty(),
-                        modifier = Modifier.fillMaxWidth().height(54.dp)
-                            .testTag("sign_in_button").semantics { contentDescription = "sign in button" },
-                        shape = RoundedCornerShape(16.dp),
-                    ) {
-                        if (state.loggingIn) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(22.dp),
-                                color = MaterialTheme.colorScheme.onPrimary,
-                                strokeWidth = 2.5.dp,
+        Column(modifier = Modifier.padding(20.dp)) {
+            if (state.captcha != null) {
+                Text(strings.captchaTitle, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(12.dp))
+                CaptchaView(state.captcha, strings, state.loggingIn, onCaptchaSubmit)
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onCaptchaRefresh,
+                    enabled = !state.loggingIn,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .testTag("captcha_refresh")
+                        .semantics { contentDescription = "captcha refresh" },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(strings.captchaRefresh) }
+            } else {
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = { username = it },
+                    label = { Text(strings.username) },
+                    leadingIcon = { Icon(Icons.Filled.Person, contentDescription = null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("username_field").semantics { contentDescription = "username field" },
+                )
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(strings.password) },
+                    leadingIcon = { Icon(Icons.Filled.Lock, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { passwordVisible = !passwordVisible }) {
+                            Icon(
+                                if (passwordVisible) Icons.Filled.VisibilityOff
+                                else Icons.Filled.Visibility,
+                                contentDescription = null,
                             )
-                            Spacer(Modifier.width(10.dp))
-                            Text(strings.signingIn)
-                        } else {
-                            Text(strings.signIn, fontSize = 16.sp)
                         }
+                    },
+                    visualTransformation = if (passwordVisible) VisualTransformation.None
+                    else PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("password_field").semantics { contentDescription = "password field" },
+                )
+                Spacer(Modifier.height(14.dp))
+                val twoFactorError = state.loginErrorKind == LoginErrorKind.TWO_FACTOR
+                OutlinedTextField(
+                    value = twoFactor,
+                    onValueChange = { twoFactor = it.filter { c -> c.isDigit() }.take(10) },
+                    label = { Text(strings.twoFactor) },
+                    isError = twoFactorError,
+                    supportingText = if (twoFactorError) {
+                        { Text(strings.twoFactorError) }
+                    } else {
+                        null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("two_factor_field").semantics { contentDescription = "two factor field" },
+                )
+                Spacer(Modifier.height(20.dp))
+                Button(
+                    onClick = { onLogin(username, password, twoFactor) },
+                    enabled = !state.loggingIn && username.isNotBlank() && password.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                        .testTag("sign_in_button").semantics { contentDescription = "sign in button" },
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    if (state.loggingIn) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.5.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(strings.signingIn)
+                    } else {
+                        Text(strings.signIn, fontSize = 16.sp)
                     }
                 }
-                state.error?.let { error ->
-                    Spacer(Modifier.height(14.dp))
-                    Text(
-                        error,
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth()
-                            .testTag("login_error").semantics { contentDescription = "login error" },
-                    )
-                }
+            }
+            state.error?.let { error ->
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    error,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                        .testTag("login_error").semantics { contentDescription = "login error" },
+                )
             }
         }
-        Spacer(Modifier.height(18.dp))
-        Text(
-            strings.loginHint,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
     }
+    Spacer(Modifier.height(14.dp))
+    Text(
+        strings.loginHint,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+    )
 }
 
 @Composable
@@ -378,6 +365,283 @@ private fun statusText(strings: Strings, connection: ConnectionState): String =
         is ConnectionState.Disconnected -> strings.disconnected
     }
 
+/** Segmented Aether | Windscribe switch with a sliding indicator.
+ *  Aether is the default client; switching tabs never disconnects a
+ *  live tunnel by itself. */
+@Composable
+private fun ClientTabSwitch(
+    tab: ClientTab,
+    strings: Strings,
+    onTab: (ClientTab) -> Unit,
+) {
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
+        androidx.compose.ui.unit.LayoutDirection.Rtl
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                RoundedCornerShape(999.dp),
+            )
+            .padding(5.dp)
+            .testTag("client_tab_switch")
+            .semantics { contentDescription = "client tab switch" },
+    ) {
+        val tabWidth = maxWidth / 2
+        // offset() is physical, Row is layout-direction aware: in RTL
+        // the first tab (Aether) sits on the right half.
+        val indicatorX by animateDpAsState(
+            targetValue = when {
+                tab == ClientTab.AETHER && rtl -> tabWidth
+                tab == ClientTab.WINDSCRIBE && !rtl -> tabWidth
+                else -> 0.dp
+            },
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
+            label = "tabIndicator",
+        )
+        Box(
+            modifier = Modifier
+                .offset(x = indicatorX)
+                .width(tabWidth)
+                .height(52.dp)
+                .clip(RoundedCornerShape(999.dp))
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color(0xFF0D9488), Color(0xFF0284C7))
+                    )
+                ),
+        )
+        Row(modifier = Modifier.fillMaxWidth()) {
+            listOf(
+                ClientTab.AETHER to strings.tabAether,
+                ClientTab.WINDSCRIBE to strings.tabWindscribe,
+            ).forEach { (value, label) ->
+                val selected = tab == value
+                Box(
+                    modifier = Modifier
+                        .width(tabWidth)
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onTab(value) }
+                        .testTag(
+                            if (value == ClientTab.AETHER) "tab_aether" else "tab_windscribe"
+                        )
+                        .semantics {
+                            contentDescription =
+                                if (value == ClientTab.AETHER) "aether tab" else "windscribe tab"
+                            role = Role.Tab
+                            stateDescription = if (selected) "selected" else "not selected"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            label,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 16.sp,
+                            color = if (selected) Color.White
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            if (value == ClientTab.AETHER) strings.aetherNoAccount
+                            else strings.windscribeTagline,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            color = if (selected) Color.White.copy(alpha = 0.85f)
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun connectionMode(connection: ConnectionState): TunnelMode? = when (connection) {
+    is ConnectionState.Connected -> connection.mode
+    is ConnectionState.Connecting -> connection.mode
+    is ConnectionState.Probing -> connection.mode
+    is ConnectionState.Reconnecting -> connection.mode
+    is ConnectionState.Failed -> connection.mode
+    else -> null
+}
+
+@Composable
+private fun ConnectSection(
+    state: UiState,
+    connection: ConnectionState,
+    onConnectToggle: () -> Unit,
+) {
+    val strings = state.strings
+    ConnectButton(connection, strings, onConnectToggle)
+    Spacer(Modifier.height(18.dp))
+    Text(
+        statusText(strings, connection),
+        style = MaterialTheme.typography.headlineMedium,
+        color = when (connection) {
+            is ConnectionState.Connected -> Color(0xFF14B8A6)
+            is ConnectionState.Failed -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.onSurface
+        },
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
+                RoundedCornerShape(999.dp),
+            )
+            .padding(horizontal = 22.dp, vertical = 7.dp)
+            .testTag("connection_status")
+            .semantics { contentDescription = "connection status" },
+    )
+    val detail = when (connection) {
+        is ConnectionState.Connected -> when (connection.mode) {
+            TunnelMode.AETHER_ONLY ->
+                "${strings.exitWarp} · ${strings.warpIp}: ${connection.publicIp} · ${strings.udpActive}" +
+                    if (connection.fallback) " · ${strings.h3Fallback}" else ""
+            TunnelMode.WINDSCRIBE_AETHER ->
+                "${strings.exitWarp} · ${strings.warpIp}: ${connection.publicIp} · ${strings.udpActive}"
+            TunnelMode.WINDSCRIBE_TCP ->
+                if (connection.fallback) {
+                    "${strings.exitWindscribe} · ${strings.publicIp}: ${connection.publicIp} · ${strings.fallbackTcp}"
+                } else {
+                    "${strings.exitWindscribe} · ${strings.publicIp}: ${connection.publicIp}"
+                }
+        }
+        is ConnectionState.Failed -> connection.message
+        else -> if (connection is ConnectionState.Disconnected) strings.tapToConnect
+        else strings.tapToDisconnect
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        detail,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.Center,
+        modifier = Modifier.testTag("connection_detail")
+            .semantics { contentDescription = "connection detail" },
+    )
+    // A live tunnel from the other tab stays up while you look at
+    // this tab; say so plainly instead of implying this tab is on.
+    val mode = connectionMode(connection)
+    val activeTab = when (mode) {
+        TunnelMode.AETHER_ONLY -> ClientTab.AETHER
+        TunnelMode.WINDSCRIBE_TCP, TunnelMode.WINDSCRIBE_AETHER -> ClientTab.WINDSCRIBE
+        null -> null
+    }
+    if (activeTab != null && activeTab != state.tab &&
+        connection !is ConnectionState.Failed
+    ) {
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .background(Color(0xFF0D9488).copy(alpha = 0.16f))
+                .padding(horizontal = 16.dp, vertical = 7.dp)
+                .testTag("active_connection_banner")
+                .semantics { contentDescription = "active connection banner" },
+        ) {
+            Text(
+                "${strings.activeConnection}: " +
+                    if (activeTab == ClientTab.AETHER) strings.tabAether
+                    else strings.tabWindscribe,
+                fontWeight = FontWeight.SemiBold,
+                color = Color(0xFF14B8A6),
+                fontSize = 13.sp,
+            )
+        }
+    }
+    if (connection is ConnectionState.Connected) {
+        var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(connection.sinceMs) {
+            while (true) {
+                now = System.currentTimeMillis()
+                delay(1000)
+            }
+        }
+        val elapsed = ((now - connection.sinceMs) / 1000).coerceAtLeast(0)
+        var rates by remember(connection.sinceMs) {
+            mutableStateOf(SpeedMeter.Rates(0, 0))
+        }
+        LaunchedEffect(connection.sinceMs) {
+            var previous = SpeedMeter.sample()
+            while (true) {
+                delay(1000)
+                val current = SpeedMeter.sample()
+                rates = SpeedMeter.rates(previous, current)
+                previous = current
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(
+                    horizontal = 18.dp, vertical = 16.dp
+                ),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "↓ ${SpeedMeter.format(rates.downBytesPerSec)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF14B8A6),
+                    )
+                    Text(
+                        strings.download,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.testTag("live_speed")
+                        .semantics { contentDescription = "live speed" },
+                ) {
+                    Text(
+                        "%02d:%02d:%02d".format(
+                            elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60
+                        ),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        connection.publicIp,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        "↑ ${SpeedMeter.format(rates.upBytesPerSec)}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF38BDF8),
+                    )
+                    Text(
+                        strings.upload,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MainScreen(
@@ -386,19 +650,33 @@ private fun MainScreen(
     onConnectToggle: () -> Unit,
     onNavigate: (Screen) -> Unit,
     onRetryServers: () -> Unit,
+    onTab: (ClientTab) -> Unit,
+    onLogin: (String, String, String) -> Unit,
+    onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onCaptchaRefresh: () -> Unit,
+    onWindscribeCombined: (Boolean) -> Unit,
 ) {
     val strings = state.strings
-    val selected = state.selected
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
             TopAppBar(
-                title = { Text("Badban", fontWeight = FontWeight.ExtraBold) },
+                title = {
+                    Column {
+                        Text("Badban", fontWeight = FontWeight.ExtraBold)
+                        Text(
+                            strings.tagline,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 actions = {
                     IconButton(
                         onClick = { onNavigate(Screen.SETTINGS) },
-                        modifier = Modifier.testTag("settings_button").semantics { contentDescription = "settings button" },
+                        modifier = Modifier.testTag("settings_button")
+                            .semantics { contentDescription = "settings button" },
                     ) {
                         Icon(Icons.Filled.Settings, contentDescription = strings.settings)
                     }
@@ -414,207 +692,21 @@ private fun MainScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            state.session?.let { session ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Filled.Person, contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        session.username,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Chip(if (session.isPremium) strings.premium else strings.free)
-                }
-            }
+            ClientTabSwitch(state.tab, strings, onTab)
             Spacer(Modifier.height(20.dp))
-            ConnectButton(connection, strings, onConnectToggle)
-            Spacer(Modifier.height(18.dp))
-            Text(
-                statusText(strings, connection),
-                style = MaterialTheme.typography.headlineMedium,
-                color = when (connection) {
-                    is ConnectionState.Connected -> Color(0xFF14B8A6)
-                    is ConnectionState.Failed -> MaterialTheme.colorScheme.error
-                    else -> MaterialTheme.colorScheme.onSurface
-                },
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                        RoundedCornerShape(999.dp),
-                    )
-                    .padding(horizontal = 22.dp, vertical = 7.dp)
-                    .testTag("connection_status")
-                    .semantics { contentDescription = "connection status" },
-            )
-            val detail = when (connection) {
-                is ConnectionState.Connected -> when {
-                    connection.viaAether ->
-                        "${strings.warpIp}: ${connection.publicIp} · ${strings.udpActive}"
-                    connection.fallback ->
-                        "${strings.publicIp}: ${connection.publicIp} · ${strings.fallbackTcp}"
-                    else -> "${strings.publicIp}: ${connection.publicIp}"
-                }
-                is ConnectionState.Failed -> connection.message
-                else -> if (connection is ConnectionState.Disconnected) strings.tapToConnect
-                else strings.tapToDisconnect
-            }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                detail,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("connection_detail").semantics { contentDescription = "connection detail" },
-            )
-            if (connection is ConnectionState.Connected) {
-                var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-                LaunchedEffect(connection.sinceMs) {
-                    while (true) {
-                        now = System.currentTimeMillis()
-                        delay(1000)
-                    }
-                }
-                val elapsed = ((now - connection.sinceMs) / 1000).coerceAtLeast(0)
-                // Live throughput: one TrafficStats counter read per
-                // second, only while connected and this screen is up.
-                var rates by remember(connection.sinceMs) {
-                    mutableStateOf(SpeedMeter.Rates(0, 0))
-                }
-                LaunchedEffect(connection.sinceMs) {
-                    var previous = SpeedMeter.sample()
-                    while (true) {
-                        delay(1000)
-                        val current = SpeedMeter.sample()
-                        rates = SpeedMeter.rates(previous, current)
-                        previous = current
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(24.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(
-                            horizontal = 18.dp, vertical = 16.dp
-                        ),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "↓ ${SpeedMeter.format(rates.downBytesPerSec)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF14B8A6),
-                            )
-                            Text(
-                                strings.download,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.testTag("live_speed")
-                                .semantics { contentDescription = "live speed" },
-                        ) {
-                            Text(
-                                "%02d:%02d:%02d".format(
-                                    elapsed / 3600, (elapsed % 3600) / 60, elapsed % 60
-                                ),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
-                            Text(
-                                connection.publicIp,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                "↑ ${SpeedMeter.format(rates.upBytesPerSec)}",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF38BDF8),
-                            )
-                            Text(
-                                strings.upload,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(Modifier.height(18.dp))
-            Card(
-                modifier = Modifier.fillMaxWidth()
-                    .clickable { onNavigate(Screen.SERVERS) }
-                    .testTag("selected_server_card").semantics { contentDescription = "selected server card" },
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (selected != null) {
-                        FlagImage(selected.countryCode)
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "${selected.countryName} · ${selected.title}",
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                strings.selectServer,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        state.pings[selected.key]?.let { ping ->
-                            Text(
-                                "$ping ${strings.ms}",
-                                color = pingColor(ping),
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    } else if (state.loadingServers) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Text(strings.loadingServers)
-                    } else {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(strings.noServers, style = MaterialTheme.typography.titleMedium)
-                            state.error?.let {
-                                Text(
-                                    it,
-                                    color = MaterialTheme.colorScheme.error,
-                                    style = MaterialTheme.typography.bodySmall,
-                                )
-                            }
-                        }
-                        TextButton(onClick = onRetryServers) { Text(strings.retry) }
+            AnimatedContent(
+                targetState = state.tab,
+                transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
+                label = "clientTab",
+            ) { tab ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    when (tab) {
+                        ClientTab.AETHER -> AetherTab(state, connection, onConnectToggle)
+                        ClientTab.WINDSCRIBE -> WindscribeTab(
+                            state, connection, onConnectToggle, onNavigate,
+                            onRetryServers, onLogin, onCaptchaSubmit,
+                            onCaptchaRefresh, onWindscribeCombined,
+                        )
                     }
                 }
             }
@@ -632,6 +724,221 @@ private fun MainScreen(
         }
     }
 }
+
+@Composable
+private fun AetherTab(
+    state: UiState,
+    connection: ConnectionState,
+    onConnectToggle: () -> Unit,
+) {
+    val strings = state.strings
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Chip(strings.aetherNoAccount)
+        Chip(strings.udpActive)
+        Chip(strings.exitWarp)
+    }
+    Spacer(Modifier.height(6.dp))
+    Text(
+        strings.aetherTagline,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.testTag("aether_tagline")
+            .semantics { contentDescription = "aether tagline" },
+    )
+    Spacer(Modifier.height(14.dp))
+    ConnectSection(state, connection, onConnectToggle)
+    Spacer(Modifier.height(18.dp))
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("aether_info_card")
+            .semantics { contentDescription = "aether info card" },
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.Bolt, contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = Color(0xFF14B8A6),
+            )
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(
+                    "Aether · MASQUE · WARP",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    strings.aetherDirectHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun WindscribeTab(
+    state: UiState,
+    connection: ConnectionState,
+    onConnectToggle: () -> Unit,
+    onNavigate: (Screen) -> Unit,
+    onRetryServers: () -> Unit,
+    onLogin: (String, String, String) -> Unit,
+    onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
+    onCaptchaRefresh: () -> Unit,
+    onWindscribeCombined: (Boolean) -> Unit,
+) {
+    val strings = state.strings
+    val session = state.session
+    if (session == null) {
+        // A live Aether tunnel stays visible/controllable here too:
+        // switching tabs never hides or kills the active connection.
+        if (connection !is ConnectionState.Disconnected &&
+            connection !is ConnectionState.Failed
+        ) {
+            ConnectSection(state, connection, onConnectToggle)
+            Spacer(Modifier.height(20.dp))
+        }
+        BrandHeader(strings, compact = true)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            strings.addWindscribeAccount,
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.testTag("add_account_title")
+                .semantics { contentDescription = "add windscribe account" },
+        )
+        Spacer(Modifier.height(16.dp))
+        LoginCard(state, onLogin, onCaptchaSubmit, onCaptchaRefresh)
+        return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            Icons.Filled.Person, contentDescription = null,
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            session.username,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.width(8.dp))
+        Chip(if (session.isPremium) strings.premium else strings.free)
+    }
+    Spacer(Modifier.height(14.dp))
+    ConnectSection(state, connection, onConnectToggle)
+    Spacer(Modifier.height(18.dp))
+    val selected = state.selected
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .clickable { onNavigate(Screen.SERVERS) }
+            .testTag("selected_server_card")
+            .semantics { contentDescription = "selected server card" },
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected != null) {
+                FlagImage(selected.countryCode)
+                Spacer(Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "${selected.countryName} · ${selected.title}",
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        strings.selectServer,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                state.pings[selected.key]?.let { ping ->
+                    Text(
+                        "$ping ${strings.ms}",
+                        color = pingColor(ping),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            } else if (state.loadingServers) {
+                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                Spacer(Modifier.width(14.dp))
+                Text(strings.loadingServers)
+            } else {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(strings.noServers, style = MaterialTheme.typography.titleMedium)
+                    state.error?.let {
+                        Text(
+                            it,
+                            color = MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                TextButton(onClick = onRetryServers) { Text(strings.retry) }
+            }
+        }
+    }
+    Spacer(Modifier.height(14.dp))
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("combined_card")
+            .semantics { contentDescription = "combined mode card" },
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    strings.combinedMode,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (state.windscribeCombined) strings.combinedHint
+                    else strings.tcpOnlyHint,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip(if (state.windscribeCombined) strings.exitWarp else strings.exitWindscribe)
+                    if (state.windscribeCombined) Chip(strings.udpActive)
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = state.windscribeCombined,
+                onCheckedChange = onWindscribeCombined,
+                modifier = Modifier.testTag("combined_switch")
+                    .semantics { contentDescription = "combined switch" },
+            )
+        }
+    }
+}
+
 
 @Composable
 private fun Chip(text: String) {
@@ -1135,7 +1442,6 @@ private fun SettingsScreen(
     onNavigate: (Screen) -> Unit,
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
-    onAetherEnabled: (Boolean) -> Unit,
     onSignOut: () -> Unit,
 ) {
     val strings = state.strings
@@ -1184,6 +1490,13 @@ private fun SettingsScreen(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            Text(
+                strings.sharedSettings,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("shared_settings_note")
+                    .semantics { contentDescription = "shared settings note" },
+            )
             SettingsCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1216,26 +1529,8 @@ private fun SettingsScreen(
                 }
             }
             SettingsCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.aetherMode, style = MaterialTheme.typography.titleMedium)
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            strings.aetherHint,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = state.aetherEnabled,
-                        onCheckedChange = onAetherEnabled,
-                        modifier = Modifier.testTag("aether_switch").semantics { contentDescription = "aether switch" },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
+                Text("Aether", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.height(6.dp))
                 Text(
                     strings.aetherLicense,
                     style = MaterialTheme.typography.bodySmall,
@@ -1279,7 +1574,9 @@ private fun SettingsScreen(
             }
             state.session?.let { session ->
                 SettingsCard {
-                    Text(session.username, style = MaterialTheme.typography.titleMedium)
+                    Text(strings.account, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(session.username, style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(4.dp))
                     val traffic = if (session.trafficMax < 0) strings.unlimited
                     else "${session.trafficUsed / 1_000_000} / ${session.trafficMax / 1_000_000} MB"
@@ -1356,7 +1653,7 @@ private fun SettingsScreen(
                     )
                 }
             }
-            Button(
+            if (state.session != null) Button(
                 onClick = { confirmSignOut = true },
                 modifier = Modifier.fillMaxWidth().height(52.dp)
                     .testTag("sign_out_button").semantics { contentDescription = "sign out button" },

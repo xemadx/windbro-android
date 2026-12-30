@@ -64,7 +64,7 @@ object SingBoxConfig {
 
     fun build(
         hosts: List<ResolvedHost>,
-        creds: ProxyCreds,
+        creds: ProxyCreds?,
         allowLan: Boolean,
         logPath: String,
         cachePath: String,
@@ -77,23 +77,34 @@ object SingBoxConfig {
         // SOCKS5 to the local Aether process on this port (UDP
         // enabled via UDP ASSOCIATE) and there is no UDP reject rule.
         aetherSocksPort: Int? = null,
+        // Aether-only mode (beta.12 default tab): no Windscribe host
+        // and no credentials at all; the single outbound is SOCKS5
+        // to the direct Aether process.
+        aetherOnly: Boolean = false,
     ): JSONObject {
-        require(hosts.size == 1) {
-            "exactly one fixed proxy host per connection is required"
-        }
-        require(creds.username.isNotEmpty() && creds.password.isNotEmpty()) {
-            "proxy credentials are empty"
+        if (aetherOnly) {
+            require(hosts.isEmpty()) { "aether-only takes no Windscribe host" }
+            require(aetherSocksPort != null) { "aether-only requires the aether socks port" }
+        } else {
+            require(hosts.size == 1) {
+                "exactly one fixed proxy host per connection is required"
+            }
+            require(!creds?.username.isNullOrEmpty() && !creds?.password.isNullOrEmpty()) {
+                "proxy credentials are empty"
+            }
         }
 
         val outbounds = JSONArray()
         if (aetherSocksPort != null) {
             require(aetherSocksPort in 1..65535) { "invalid aether socks port" }
-            // Still validate the pinned Windscribe host: the bridge
-            // dials it, and a hostile hostname must never reach the
-            // config or the bridge.
-            Validation.validateProxyHostname(hosts.first().hostname)
-                ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
-            require(isIpv4(hosts.first().ipv4)) { "proxy host did not resolve to IPv4" }
+            if (!aetherOnly) {
+                // Still validate the pinned Windscribe host: the bridge
+                // dials it, and a hostile hostname must never reach the
+                // config or the bridge.
+                Validation.validateProxyHostname(hosts.first().hostname)
+                    ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
+                require(isIpv4(hosts.first().ipv4)) { "proxy host did not resolve to IPv4" }
+            }
             outbounds.put(obj(
                 "type" to "socks", "tag" to "proxy",
                 "server" to "127.0.0.1", "server_port" to aetherSocksPort,
@@ -109,7 +120,7 @@ object SingBoxConfig {
             outbounds.put(obj(
                 "type" to "http", "tag" to "proxy",
                 "server" to host.ipv4, "server_port" to proxyPort,
-                "username" to creds.username, "password" to creds.password,
+                "username" to creds!!.username, "password" to creds.password,
                 "tls" to obj("enabled" to proxyTls, "server_name" to hostname),
                 "connect_timeout" to "8s",
                 // Keep idle proxy connections (and their NAT mapping)
@@ -150,14 +161,16 @@ object SingBoxConfig {
                     obj("type" to "fakeip", "tag" to "dns-fake",
                         "inet4_range" to "198.18.0.0/15"),
                 ),
-                "rules" to arr(
-                    obj("query_type" to arr("AAAA"), "action" to "predefined",
-                        "rcode" to "NOERROR"),
-                    obj("domain_suffix" to JSONArray(realDns), "action" to "route",
-                        "server" to "dns-remote"),
-                    obj("query_type" to arr("A"), "action" to "route",
-                        "server" to "dns-fake", "rewrite_ttl" to 60),
-                ),
+                "rules" to JSONArray().apply {
+                    put(obj("query_type" to arr("AAAA"), "action" to "predefined",
+                        "rcode" to "NOERROR"))
+                    if (realDns.isNotEmpty()) {
+                        put(obj("domain_suffix" to JSONArray(realDns), "action" to "route",
+                            "server" to "dns-remote"))
+                    }
+                    put(obj("query_type" to arr("A"), "action" to "route",
+                        "server" to "dns-fake", "rewrite_ttl" to 60))
+                },
                 "final" to "dns-remote",
                 "strategy" to "ipv4_only",
             ),

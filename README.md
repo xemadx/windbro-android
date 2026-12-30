@@ -2,11 +2,14 @@
 
 <p align="center"><img src="docs/logo.png" alt="Badban logo" width="160"></p>
 
-Native Kotlin + Jetpack Compose (Material 3) redesign (formerly WindBro): a
-personal client that routes traffic through Windscribe's HTTPS proxy
-servers (port 443) using sing-box (`libbox`) behind Android's
-`VpnService` TUN. Persian RTL UI by default, English toggle, Vazirmatn
-font, real country flags.
+Native Kotlin + Jetpack Compose (Material 3) redesign (formerly WindBro):
+a complete personal client with two tabs on the main screen — **Aether**
+(default, direct MASQUE/WARP, no account) and **Windscribe** (your own
+account, HTTPS proxy on port 443, optional Aether combination for UDP) —
+using sing-box (`libbox`) behind Android's `VpnService` TUN. Persian RTL
+UI by default, English toggle, Vazirmatn font, real country flags. One
+shared Settings for both tabs; whichever tab you are on is the client
+that connects.
 
 > Personal testing build. Use your own Windscribe account. This is an
 > unofficial client; Windscribe's terms may restrict it and the private
@@ -27,13 +30,26 @@ font, real country flags.
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
 
-## beta.12 — mandatory Aether TLS verification
+## beta.12 — complete app: Aether tab + Windscribe tab (beta)
 
-- `--tls-verify` is now always passed to Aether (its TLS
-  verification is off by default; audit finding), with
-  `AETHER_TLS_VERIFY=1` in the child environment. ECH stays off
-  (never `--ech`/`AETHER_ECH`): gateway pinning can be bypassed
-  when ECH is combined with it.
+- **Aether tab (default):** direct Aether client, no sign-in. MASQUE
+  CONNECT-IP over HTTP/2 to Cloudflare WARP, UDP active, WARP exit IP
+  shown. If HTTP/2 cannot come up, one bounded HTTP/3 retry, then an
+  honest failure — never a silent exit through another path.
+- **Windscribe tab:** sign in / add account (captcha, 2FA), flagged
+  server list with ping, pinned fastest host. The Windscribe+Aether
+  combined mode for UDP stays, with a clear toggle in this tab
+  (default on; automatic TCP-only fallback). TCP-only shows the
+  Windscribe exit IP.
+- Switching tabs never kills a live tunnel; the active client is
+  labelled. QS tile follows the active tab. One shared Settings.
+- `--tls-verify` is always passed to Aether (its TLS verification is
+  off by default; audit finding), with `AETHER_TLS_VERIFY=1` in the
+  child environment. ECH stays off (never `--ech`/`AETHER_ECH`):
+  gateway pinning can be bypassed when ECH is combined with it.
+- CI emulator proves real other-app traffic through the TUN in all
+  three modes (Aether-only, Windscribe-only mock, combined) plus
+  fallback, and verifies upgrade over the real beta.11 APK.
 
 ## beta.11 — Aether / MASQUE mode (UDP)
 

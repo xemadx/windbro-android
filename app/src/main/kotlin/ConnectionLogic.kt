@@ -176,6 +176,7 @@ object TileLogic {
         hasSession: Boolean,
         hasSelectedServer: Boolean,
         vpnConsentGranted: Boolean,
+        tab: ClientTab = ClientTab.AETHER,
     ): Action = when (connection) {
         is ConnectionState.Connected,
         is ConnectionState.Connecting,
@@ -183,12 +184,13 @@ object TileLogic {
         is ConnectionState.Reconnecting -> Action.DISCONNECT
         is ConnectionState.Disconnecting -> Action.IGNORE
         is ConnectionState.Disconnected,
-        is ConnectionState.Failed ->
-            if (hasSession && hasSelectedServer && vpnConsentGranted) {
-                Action.CONNECT
-            } else {
-                Action.OPEN_APP
-            }
+        is ConnectionState.Failed -> when {
+            !vpnConsentGranted -> Action.OPEN_APP
+            // Aether tab needs no account and no server selection.
+            tab == ClientTab.AETHER -> Action.CONNECT
+            hasSession && hasSelectedServer -> Action.CONNECT
+            else -> Action.OPEN_APP
+        }
     }
 
     /** Tile look mirrors the real state: busy stays ACTIVE (tappable,
@@ -198,9 +200,14 @@ object TileLogic {
         connection: ConnectionState,
         selectedTitle: String?,
         lang: String,
+        tab: ClientTab = ClientTab.AETHER,
     ): Presentation {
         val strings = stringsFor(lang)
-        val server = selectedTitle?.takeIf { it.isNotBlank() }
+        val server = if (tab == ClientTab.AETHER) {
+            "Aether · WARP"
+        } else {
+            selectedTitle?.takeIf { it.isNotBlank() }
+        }
         return when (connection) {
             is ConnectionState.Connected ->
                 Presentation(Visual.ACTIVE, server ?: strings.connected)

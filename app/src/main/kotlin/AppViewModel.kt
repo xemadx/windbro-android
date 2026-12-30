@@ -10,10 +10,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class Screen { LOGIN, MAIN, SERVERS, SETTINGS }
+enum class Screen { MAIN, SERVERS, SETTINGS }
 
 data class UiState(
-    val screen: Screen = Screen.LOGIN,
+    val screen: Screen = Screen.MAIN,
+    /** Active client tab; Aether is the default client (beta.12). */
+    val tab: ClientTab = ClientTab.AETHER,
     val lang: String = "fa",
     val session: SessionInfo? = null,
     val centers: List<DataCenter> = emptyList(),
@@ -23,7 +25,7 @@ data class UiState(
     val favorites: Set<String> = emptySet(),
     val recent: List<String> = emptyList(),
     val allowLan: Boolean = false,
-    val aetherEnabled: Boolean = true,
+    val windscribeCombined: Boolean = true,
     val loadingServers: Boolean = false,
     val pinging: Boolean = false,
     val loggingIn: Boolean = false,
@@ -44,11 +46,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _state = MutableStateFlow(
         UiState(
+            tab = store.activeTab,
             lang = store.language,
             favorites = store.favorites,
             recent = store.recent,
             allowLan = store.allowLan,
-            aetherEnabled = store.aetherEnabled,
+            windscribeCombined = store.windscribeCombined,
             selectedKey = store.loadSelected()?.key,
         )
     )
@@ -72,6 +75,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.session == null) {
             val saved = if (fakeMode) null else store.loadSession()
             if (saved != null) {
+                // Session restored for the Windscribe tab; the app
+                // still opens on the remembered tab (Aether default).
                 _state.update { it.copy(session = saved, screen = Screen.MAIN) }
                 loadServers(saved)
             }
@@ -88,9 +93,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _state.update { it.copy(allowLan = allow) }
     }
 
-    fun setAetherEnabled(enabled: Boolean) {
-        store.aetherEnabled = enabled
-        _state.update { it.copy(aetherEnabled = enabled) }
+    fun setWindscribeCombined(enabled: Boolean) {
+        store.windscribeCombined = enabled
+        _state.update { it.copy(windscribeCombined = enabled) }
+    }
+
+    /** Switch client tab. Switching never disconnects by itself: a
+     *  live tunnel keeps running and the UI labels which client is
+     *  actually connected; the connect button then means disconnect.
+     *  When disconnected, connecting uses the tab you are on. */
+    fun setTab(tab: ClientTab) {
+        if (!fakeMode) store.activeTab = tab
+        _state.update { it.copy(tab = tab, error = null) }
+        if (tab == ClientTab.WINDSCRIBE && _state.value.session != null &&
+            _state.value.centers.isEmpty() && !_state.value.loadingServers
+        ) {
+            loadServers()
+        }
     }
 
     fun navigate(screen: Screen) {
@@ -198,9 +217,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             )
             clearPending()
             if (!fakeMode) store.saveSession(session)
+            if (!fakeMode) store.activeTab = ClientTab.WINDSCRIBE
             _state.update {
                 it.copy(
                     session = session, screen = Screen.MAIN,
+                    tab = ClientTab.WINDSCRIBE,
                     loggingIn = false, captcha = null, error = null,
                     loginErrorKind = null,
                 )
@@ -341,38 +362,59 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      */
     fun connect(needsPermission: Boolean): Boolean {
         val state = _state.value
-        val center = state.selected ?: return false
-        val session = state.session ?: return false
         when (connection.value) {
             is ConnectionState.Connected,
             is ConnectionState.Connecting,
             is ConnectionState.Probing,
             is ConnectionState.Reconnecting,
-            // Disconnect is already winning; an extra tap must not
-            // flip it back on. Once it settles off, tap again.
             is ConnectionState.Disconnecting -> return false
             is ConnectionState.Disconnected, is ConnectionState.Failed -> Unit
         }
+        // The tab you are on is the client that connects.
+        if (state.tab == ClientTab.AETHER) {
+            if (needsPermission) return true
+            val epoch = TunnelBus.beginAttempt()
+            if (!TunnelBus.transition(
+                    ConnectionState.Connecting(AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY)
+                )
+            ) {
+                TunnelBus.force(
+                    ConnectionState.Connecting(AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY)
+                )
+            }
+            connectJob?.cancel()
+            if (TunnelBus.isCurrent(epoch)) {
+                tunnel.connectAether(state.allowLan)
+            }
+            _state.update { it.copy(error = null) }
+            return false
+        }
+        val center = state.selected ?: return false
+        val session = state.session ?: return false
         if (needsPermission) return true
+        val mode = if (state.windscribeCombined) TunnelMode.WINDSCRIBE_AETHER
+        else TunnelMode.WINDSCRIBE_TCP
         val epoch = TunnelBus.beginAttempt()
-        if (!TunnelBus.transition(ConnectionState.Connecting(center.key))) {
-            TunnelBus.force(ConnectionState.Connecting(center.key))
+        if (!TunnelBus.transition(ConnectionState.Connecting(center.key, mode))) {
+            TunnelBus.force(ConnectionState.Connecting(center.key, mode))
         }
         connectJob?.cancel()
         connectJob = viewModelScope.launch {
             try {
                 val creds = repository.getCredentials(session.authHash)
-                // Disconnect (or a newer attempt) while credentials
-                // were loading wins: never start a cancelled tunnel.
                 if (!TunnelBus.isCurrent(epoch)) return@launch
-                tunnel.connect(center, creds, state.allowLan, state.aetherEnabled)
+                tunnel.connectWindscribe(
+                    center, creds, state.allowLan, state.windscribeCombined,
+                )
                 val recent = (listOf(center.key) + state.recent).distinct().take(8)
                 store.recent = recent
                 if (!fakeMode) store.saveSelected(center)
                 _state.update { it.copy(recent = recent, error = null) }
             } catch (e: Exception) {
                 if (TunnelBus.isCurrent(epoch)) {
-                    TunnelBus.force(ConnectionState.Failed(center.key, friendlyError(e)))
+                    TunnelBus.force(
+                        ConnectionState.Failed(center.key, friendlyError(e), mode)
+                    )
                 }
             }
         }
@@ -405,22 +447,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signOut() {
         val session = _state.value.session
-        disconnect()
-        TunnelBus.invalidate()
+        // Signing out of Windscribe must not kill a live Aether-only
+        // tunnel: they are independent clients now.
+        val conn = connection.value
+        val windscribeActive = when (conn) {
+            is ConnectionState.Connected -> conn.mode != TunnelMode.AETHER_ONLY
+            is ConnectionState.Connecting -> conn.mode != TunnelMode.AETHER_ONLY
+            is ConnectionState.Probing -> conn.mode != TunnelMode.AETHER_ONLY
+            is ConnectionState.Reconnecting -> conn.mode != TunnelMode.AETHER_ONLY
+            else -> false
+        }
+        if (windscribeActive) {
+            disconnect()
+            TunnelBus.invalidate()
+        }
         pingJob?.cancel()
         viewModelScope.launch {
             if (session != null && !fakeMode) {
                 runCatching { repository.deleteSession(session.authHash) }
             }
             store.clearSecretsAndCaches()
-            TunnelBus.force(ConnectionState.Disconnected)
+            if (windscribeActive) TunnelBus.force(ConnectionState.Disconnected)
+            if (!fakeMode) store.activeTab = ClientTab.WINDSCRIBE
             _state.update {
                 UiState(
+                    tab = ClientTab.WINDSCRIBE,
                     lang = it.lang,
                     favorites = it.favorites,
                     allowLan = it.allowLan,
-                    aetherEnabled = it.aetherEnabled,
-                    screen = Screen.LOGIN,
+                    windscribeCombined = it.windscribeCombined,
+                    screen = Screen.MAIN,
                 )
             }
         }

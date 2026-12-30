@@ -52,6 +52,30 @@ class AetherTest {
         assertFalse(args.contains("--h3"))
     }
 
+    @Test fun directAetherArgsH2FirstNoUpstreamTlsVerifyNoEch() {
+        val h2 = AetherPolicy.buildDirectArgs(
+            "/data/app/lib/libaether.so", 1819, "/data/files/aether/aether.toml",
+            AetherPolicy.DirectTransport.H2,
+        )
+        assertTrue(h2.containsAll(listOf("--masque", "--h2", "--turbo", "-4", "--tls-verify")))
+        assertFalse(h2.contains("--upstream"))
+        assertFalse(h2.contains("--ech"))
+        assertFalse(h2.contains("--h3"))
+        val h3 = AetherPolicy.buildDirectArgs(
+            "/data/app/lib/libaether.so", 1819, "/data/files/aether/aether.toml",
+            AetherPolicy.DirectTransport.H3,
+        )
+        assertTrue(h3.contains("--h3"))
+        assertTrue(h3.contains("--tls-verify"))
+        assertFalse(h3.contains("--upstream"))
+        assertFalse(h3.contains("--ech"))
+        // h2 gets the longer first try; h3 fallback is bounded.
+        assertTrue(
+            AetherPolicy.directDeadlineMs(true, AetherPolicy.DirectTransport.H2) >
+                AetherPolicy.directDeadlineMs(true, AetherPolicy.DirectTransport.H3)
+        )
+    }
+
     @Test fun connectAuthorityParsing() {
         assertEquals("162.159.198.2" to 443, parseConnectAuthority("162.159.198.2:443"))
         assertEquals(

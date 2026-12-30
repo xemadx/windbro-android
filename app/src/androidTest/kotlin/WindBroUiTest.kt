@@ -84,8 +84,15 @@ class WindBroUiTest {
         }.onFailure { android.util.Log.w("WindBroTest", "screenshot $name failed", it) }
     }
 
+    private fun openWindscribeTab() {
+        composeRule.onNodeWithTag("tab_windscribe").performClick()
+        composeRule.waitForIdle()
+    }
+
     private fun login(username: String = "demo") {
-        // activity already launched by launch()
+        // App opens on the Aether tab by default; Windscribe login
+        // lives on its own tab.
+        openWindscribeTab()
         composeRule.onNodeWithTag("username_field").performTextInput(username)
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
@@ -97,21 +104,63 @@ class WindBroUiTest {
     }
 
     @Test
-    fun loginFormShowsAndSignsIn() {
+    fun aetherTabIsDefaultAndConnectsWithoutAccount() {
         launch()
         composeRule.onNodeWithText("Badban").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_aether").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_windscribe").assertIsDisplayed()
+        composeRule.onNodeWithTag("aether_info_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
+        screenshot("01-aether-tab")
+        // No account anywhere: connect goes to Aether-only mode.
+        composeRule.onNodeWithTag("connect_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        val connected = TunnelBus.state.value as ConnectionState.Connected
+        assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
+        assertTrue(connected.viaAether)
+        screenshot("02a-aether-connected")
+        // Switching tab while connected keeps the tunnel and labels it.
+        openWindscribeTab()
+        composeRule.onNodeWithTag("active_connection_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("username_field").assertIsDisplayed()
+        screenshot("02b-windscribe-login-while-aether-connected")
+        // Disconnect wins from either tab.
+        composeRule.onNodeWithTag("tab_aether").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+    }
+
+    @Test
+    fun loginFormShowsAndSignsIn() {
+        launch()
+        openWindscribeTab()
         composeRule.onNodeWithTag("username_field").assertIsDisplayed()
         composeRule.onNodeWithTag("password_field").assertIsDisplayed()
-        screenshot("01-login-fa")
-        login()
+        screenshot("01w-windscribe-login-fa")
+        // login() would tap the tab again; fill directly here.
+        composeRule.onNodeWithTag("username_field").performTextInput("demo")
+        composeRule.onNodeWithTag("password_field").performTextInput("secret")
+        composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("selected_server_card")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
         composeRule.onNodeWithTag("selected_server_card").assertIsDisplayed()
-        screenshot("02-main-disconnected")
+        composeRule.onNodeWithTag("combined_switch").performScrollTo().assertIsDisplayed()
+        screenshot("02-windscribe-main-disconnected")
     }
 
     @Test
     fun captchaFlowWithMock() {
         launch()
+        openWindscribeTab()
         composeRule.onNodeWithTag("username_field").performTextInput("captcha")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
@@ -228,7 +277,7 @@ class WindBroUiTest {
         assertTrue(connected.publicIp == "203.0.113.7")
         composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
         // Green check right after connecting (stays while connected).
-        screenshot("07-main-connected")
+        screenshot("07-windscribe-connected")
         composeRule.onNodeWithTag("connected_check", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("live_speed").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
@@ -242,7 +291,7 @@ class WindBroUiTest {
                 useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        screenshot("08-main-after-disconnect")
+        screenshot("08-windscribe-after-disconnect")
         composeRule.onNodeWithTag("disconnected_cross", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
@@ -296,8 +345,8 @@ class WindBroUiTest {
         launch()
         login()
         composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.onNodeWithTag("shared_settings_note").assertIsDisplayed()
         composeRule.onNodeWithTag("allow_lan_switch").assertIsDisplayed()
-        composeRule.onNodeWithTag("aether_switch").performScrollTo().assertIsDisplayed()
         screenshot("11-settings-fa")
         composeRule.onNodeWithContentDescription("language en").performClick()
         composeRule.waitForIdle()
@@ -320,12 +369,13 @@ class WindBroUiTest {
                 androidx.compose.ui.test.hasTestTag("username_field")
             ).fetchSemanticsNodes().isNotEmpty()
         }
-        screenshot("13-login-after-signout")
+        screenshot("13-windscribe-login-after-signout")
     }
 
     @Test
     fun captchaWrongSolveStaysWithFreshCaptcha() {
         launch()
+        openWindscribeTab()
         composeRule.onNodeWithTag("username_field").performTextInput("captcha")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("sign_in_button").performScrollTo().performClick()
@@ -357,6 +407,7 @@ class WindBroUiTest {
     @Test
     fun twoFactorErrorKeepsUsernameAndPassword() {
         launch()
+        openWindscribeTab()
         composeRule.onNodeWithTag("username_field").performTextInput("twofactor")
         composeRule.onNodeWithTag("password_field").performTextInput("secret")
         composeRule.onNodeWithTag("two_factor_field").performTextInput("000000")

@@ -15,12 +15,18 @@ import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
- * Aether / MASQUE mode (beta.11).
+ * Aether / MASQUE (beta.12: Badban is a complete Aether client).
  *
- * Chain: sing-box TUN -> Aether local SOCKS5 (UDP ASSOCIATE) ->
- * MASQUE CONNECT-IP over HTTP/2 -> [ConnectBridge] (in-app, plain
- * CONNECT in) -> Windscribe HTTPS proxy (TLS 443, CONNECT +
- * Proxy-Authorization) -> Cloudflare WARP -> internet with UDP.
+ * Default (Aether tab, no account): sing-box TUN -> Aether local
+ * SOCKS5 (UDP ASSOCIATE) -> MASQUE CONNECT-IP over HTTP/2 DIRECT to
+ * Cloudflare WARP -> internet with UDP. No upstream, no Windscribe.
+ * If direct HTTP/2 cannot come up, TunnelService retries once over
+ * HTTP/3 (QUIC) and then fails honestly -- it never silently exits
+ * through some other path.
+ *
+ * Combined (Windscribe tab): MASQUE over HTTP/2 -> [ConnectBridge]
+ * (in-app, plain CONNECT in) -> Windscribe HTTPS proxy (TLS 443,
+ * CONNECT + Proxy-Authorization) -> Cloudflare WARP -> UDP.
  *
  * Aether itself is the UNMODIFIED official binary (CluvexStudio/Aether
  * v2.5.0, AGPL-3.0), shipped as a separate native executable
@@ -96,6 +102,40 @@ object AetherPolicy {
         "--startup-secs", "45",
         "--log-level", "info",
     )
+
+    enum class DirectTransport { H2, H3 }
+
+    /** Direct Aether (no upstream). HTTP/2 first, exactly as ordered;
+     *  HTTP/3 is only the bounded fallback when h2 cannot come up.
+     *  --tls-verify mandatory, ECH never passed. Direct keeps
+     *  Aether's default noize profile (firewall) instead of "off":
+     *  on a filtered network the obfuscation is the point of Aether,
+     *  and unlike the CONNECT-relay path nothing here breaks TLS. */
+    fun buildDirectArgs(
+        binaryPath: String,
+        socksPort: Int,
+        configPath: String,
+        transport: DirectTransport = DirectTransport.H2,
+    ): List<String> = listOf(
+        binaryPath,
+        "--masque",
+        if (transport == DirectTransport.H2) "--h2" else "--h3",
+        "--turbo", "-4", "--tls-verify",
+        "--bind", "127.0.0.1:$socksPort",
+        "--config", configPath,
+        "--quick-reconnect",
+        "--startup-secs", "45",
+        "--log-level", "info",
+    )
+
+    /** Direct connect deadlines: first run provisions the free WARP
+     *  identity directly; the h3 fallback gets a shorter bounded try
+     *  so a dead network fails honestly instead of hanging. */
+    fun directDeadlineMs(hasIdentity: Boolean, transport: DirectTransport): Long =
+        when (transport) {
+            DirectTransport.H2 -> if (hasIdentity) 60_000L else 90_000L
+            DirectTransport.H3 -> 45_000L
+        }
 }
 
 /** Parsed Cloudflare trace (exit IP + warp status). */
@@ -412,6 +452,7 @@ class AetherChain(
     fun hasIdentity(): Boolean =
         File(File(context.filesDir, "aether"), "aether-masque.toml").exists()
 
+    /** Combined mode: Aether through the Windscribe proxy bridge. */
     fun start(
         proxyIp: String,
         proxyPort: Int,
@@ -422,10 +463,7 @@ class AetherChain(
         isCurrent: () -> Boolean,
         socketRegistry: MutableSet<Socket>? = null,
     ): WarpTrace {
-        val binary = File(context.applicationInfo.nativeLibraryDir, "libaether.so")
-        if (!binary.exists()) {
-            throw AetherException("aether binary missing from native library dir")
-        }
+        val binary = binaryFile()
         val workDir = File(context.filesDir, "aether").apply { mkdirs() }
         val bridge = ConnectBridge(
             proxyIp = proxyIp,
@@ -446,9 +484,63 @@ class AetherChain(
                 configPath = File(workDir, "aether.toml").absolutePath,
             )
             onEvent(
-                "aether starting v${AetherInfo.VERSION} bridge=127.0.0.1:$bridgePort " +
+                "aether starting v${AetherInfo.VERSION} combined bridge=127.0.0.1:$bridgePort " +
                     "socks=127.0.0.1:$socksPort identity=${hasIdentity()}"
             )
+            return launch(args, workDir, deadlineMs, isCurrent, socketRegistry)
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
+    }
+
+    /** Aether-only mode (default tab): direct MASQUE, no upstream,
+     *  no account. This app is excluded from its own TUN, so the
+     *  Aether process (same UID) dials Cloudflare on the real
+     *  network and can never loop into the tunnel. */
+    fun startDirect(
+        transport: AetherPolicy.DirectTransport,
+        deadlineMs: Long,
+        isCurrent: () -> Boolean,
+        socketRegistry: MutableSet<Socket>? = null,
+    ): WarpTrace {
+        val binary = binaryFile()
+        val workDir = File(context.filesDir, "aether").apply { mkdirs() }
+        try {
+            socksPort = freePort()
+            val args = AetherPolicy.buildDirectArgs(
+                binaryPath = binary.absolutePath,
+                socksPort = socksPort,
+                configPath = File(workDir, "aether.toml").absolutePath,
+                transport = transport,
+            )
+            onEvent(
+                "aether starting v${AetherInfo.VERSION} direct transport=$transport " +
+                    "socks=127.0.0.1:$socksPort identity=${hasIdentity()}"
+            )
+            return launch(args, workDir, deadlineMs, isCurrent, socketRegistry)
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
+    }
+
+    private fun binaryFile(): File {
+        val binary = File(context.applicationInfo.nativeLibraryDir, "libaether.so")
+        if (!binary.exists()) {
+            throw AetherException("aether binary missing from native library dir")
+        }
+        return binary
+    }
+
+    private fun launch(
+        args: List<String>,
+        workDir: File,
+        deadlineMs: Long,
+        isCurrent: () -> Boolean,
+        socketRegistry: MutableSet<Socket>?,
+    ): WarpTrace {
+        try {
             val builder = ProcessBuilder(args)
                 .directory(workDir)
                 .redirectErrorStream(true)
@@ -500,10 +592,6 @@ class AetherChain(
                 } catch (e: Exception) {
                     lastError = "${e.javaClass.simpleName}: ${Redact.text(e.message ?: "")}"
                 }
-                // Poll; disconnect (epoch invalidation) is checked
-                // at the top of the loop and probe sockets are
-                // closed by the service, so this never blocks a
-                // disconnect for long.
                 var slept = 0L
                 while (slept < 1_500L) {
                     if (!isCurrent()) throw AetherCancelled()

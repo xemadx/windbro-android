@@ -248,20 +248,46 @@ class TestTunnelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ACTION_START -> {
-                val aether = intent.getBooleanExtra(EXTRA_AETHER, false)
+                // mode: aether_only | windscribe_tcp | combined.
+                // Legacy extras still map: aether=true -> combined.
+                val modeName = intent.getStringExtra(EXTRA_MODE)
+                val mode = when (modeName) {
+                    "aether_only" -> TunnelMode.AETHER_ONLY
+                    "combined" -> TunnelMode.WINDSCRIBE_AETHER
+                    "windscribe_tcp" -> TunnelMode.WINDSCRIBE_TCP
+                    else -> if (intent.getBooleanExtra(EXTRA_AETHER, false)) {
+                        TunnelMode.WINDSCRIBE_AETHER
+                    } else {
+                        TunnelMode.WINDSCRIBE_TCP
+                    }
+                }
                 MockProxy.blockCloudflare =
                     intent.getBooleanExtra(EXTRA_BLOCK_AETHER, false)
                 val port = MockProxy.start()
                 PendingConfig.put(
                     PendingConfig.Config(
-                        centerKey = "test",
-                        centerTitle = "Mock proxy (emulator test)",
-                        // Allowlisted name (config validation), resolved
-                        // to the local mock by the debug test path.
-                        hostnames = listOf("ams-001.windscribe.com"),
-                        creds = ProxyCreds("testuser", "testpass"),
+                        centerKey = if (mode == TunnelMode.AETHER_ONLY) {
+                            AETHER_CENTER_KEY
+                        } else {
+                            "test"
+                        },
+                        centerTitle = if (mode == TunnelMode.AETHER_ONLY) {
+                            "Aether · WARP (emulator test)"
+                        } else {
+                            "Mock proxy (emulator test)"
+                        },
+                        hostnames = if (mode == TunnelMode.AETHER_ONLY) {
+                            emptyList()
+                        } else {
+                            listOf("ams-001.windscribe.com")
+                        },
+                        creds = if (mode == TunnelMode.AETHER_ONLY) {
+                            null
+                        } else {
+                            ProxyCreds("testuser", "testpass")
+                        },
                         allowLan = false,
-                        aetherEnabled = aether,
+                        mode = mode,
                         testProxyIp = "127.0.0.1",
                         testProxyPort = port,
                         testAetherDeadlineMs =
@@ -290,6 +316,7 @@ class TestTunnelReceiver : BroadcastReceiver() {
         const val ACTION_START = "app.windbro.TEST_TUNNEL_START"
         const val ACTION_STOP = "app.windbro.TEST_TUNNEL_STOP"
         const val EXTRA_AETHER = "aether"
+        const val EXTRA_MODE = "mode"
         const val EXTRA_BLOCK_AETHER = "block_aether"
         const val EXTRA_AETHER_DEADLINE_MS = "aether_deadline_ms"
     }

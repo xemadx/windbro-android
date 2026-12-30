@@ -61,6 +61,7 @@ class TunnelTrafficTest {
         aether: Boolean = false,
         blockAether: Boolean = false,
         aetherDeadlineMs: Long = 0L,
+        mode: String? = null,
     ) {
         context.sendBroadcast(
             Intent("app.windbro.TEST_TUNNEL_START")
@@ -70,6 +71,7 @@ class TunnelTrafficTest {
                 .putExtra("aether", aether)
                 .putExtra("block_aether", blockAether)
                 .putExtra("aether_deadline_ms", aetherDeadlineMs)
+                .putExtra("mode", mode)
         )
     }
 
@@ -152,6 +154,7 @@ class TunnelTrafficTest {
         startTunnel(aether = false)
         val connected = waitConnected(60_000)
         assertTrue("TCP-only mode must not claim Aether", !connected.viaAether)
+        assertTrue(connected.mode == TunnelMode.WINDSCRIBE_TCP)
 
         // Clear logcat so the filtered readback stays small: the
         // shell-command output is truncated when it grows large,
@@ -243,9 +246,10 @@ class TunnelTrafficTest {
         startTunnel(aether = true)
         val connected = waitConnected(240_000)
         assertTrue(
-            "expected Aether mode, got viaAether=${connected.viaAether} " +
+            "expected combined mode, got viaAether=${connected.viaAether} " +
                 "fallback=${connected.fallback} ip=${connected.publicIp}",
-            connected.viaAether && !connected.fallback,
+            connected.viaAether && !connected.fallback &&
+                connected.mode == TunnelMode.WINDSCRIBE_AETHER,
         )
         shell("logcat -c")
         val deadline = System.currentTimeMillis() + 180_000
@@ -279,6 +283,62 @@ class TunnelTrafficTest {
         }
         fail(
             "Aether other-app TCP/UDP did not flow within 180s; " +
+                "last probe result: $lastResult"
+        )
+    }
+
+    /**
+     * Aether-only (default tab, no account, no mock proxy in the
+     * path): direct MASQUE h2 to WARP. The trafficprobe other app
+     * must prove TCP exits via WARP (warp=on) and raw UDP DNS
+     * replies arrive through the TUN. This is the exact proof Emad
+     * asked for: real other-app traffic through the tunnel.
+     */
+    @Test fun aetherOnlyDirectTrafficFlowsThroughTunnel() {
+        startTunnel(mode = "aether_only")
+        val connected = waitConnected(300_000)
+        assertTrue(
+            "expected Aether-only, got mode=${connected.mode} " +
+                "viaAether=${connected.viaAether} ip=${connected.publicIp}",
+            connected.mode == TunnelMode.AETHER_ONLY && connected.viaAether,
+        )
+        android.util.Log.i(
+            "BadbanTest",
+            "AETHER_ONLY connected ip=${connected.publicIp} fallbackH3=${connected.fallback}",
+        )
+        shell("logcat -c")
+        val deadline = System.currentTimeMillis() + 180_000
+        var lastResult: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val host = freshHost()
+            if (!launchProbe(host, host, "aether")) {
+                lastResult = "trafficprobe app not installed/launchable"
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("AETHER") &&
+                        line.contains("WARP=on") &&
+                        line.contains("UDP=2/2") &&
+                        line.contains("DIRECT_WARP=on") &&
+                        line.contains("DNS=198.")
+                    ) {
+                        android.util.Log.i("BadbanTest", "AETHER_ONLY probe OK: $line")
+                        return
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            Thread.sleep(3_000)
+        }
+        fail(
+            "Aether-only other-app TCP/UDP did not flow within 180s; " +
                 "last probe result: $lastResult"
         )
     }
