@@ -92,36 +92,47 @@ class ProbeActivity : Activity() {
         )
         val directWarp = directTrace.lineSequence()
             .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
-        var speed = downloadSpeed()
-        if (speed.contains("DOWN_ERROR") ||
-            (Regex("DOWN_BYTES=(\\d+)").find(speed)?.groupValues?.get(1)
-                ?.toLongOrNull() ?: 0L) < 500_000L
-        ) {
-            speed = downloadSpeed()
-        }
+        val speed = downloadSpeed()
         return "AETHER host=$host DNS=${fakeIp.hostAddress} WARP=$warp " +
             "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp " +
             "TRACE_MS=$traceMs UDP_MS=$udpMs $speed"
     }
 
-    /** Download throughput through the tunnel: 2 MB from
-     *  speed.cloudflare.com, timed. Reported as numbers only; a
-     *  failure here does not mask the warp/UDP proof above. */
-    private fun downloadSpeed(): String = runCatching {
-        val address = resolveFakeIp("speed.cloudflare.com")
+    /** Download throughput through the tunnel, timed. Tries a few
+     *  public test files until one returns a real body (>500 KB);
+     *  reported as numbers only, never masks the warp/UDP proof. */
+    private fun downloadSpeed(): String {
+        val sources = listOf(
+            "speed.cloudflare.com" to "/__down?bytes=2000000",
+            "proof.ovh.net" to "/files/1Mb.dat",
+            "cachefly.cachefly.net" to "/1mb.test",
+        )
+        var last = "DOWN_ERROR=none"
+        for ((host, path) in sources) {
+            last = runCatching { downloadFrom(host, path) }
+                .getOrElse { "DOWN_ERROR=${it.javaClass.simpleName}" }
+            val bytes = Regex("DOWN_BYTES=(\\d+)").find(last)
+                ?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+            if (bytes > 500_000L) return last
+        }
+        return last
+    }
+
+    private fun downloadFrom(host: String, path: String): String {
+        val address = resolveFakeIp(host)
         val socket = javax.net.ssl.SSLSocketFactory.getDefault()
             .createSocket() as javax.net.ssl.SSLSocket
-        socket.use {
+        return socket.use {
             it.connect(InetSocketAddress(address, 443), 15_000)
             it.soTimeout = 30_000
             it.sslParameters = it.sslParameters.apply {
-                serverNames = listOf(SNIHostName("speed.cloudflare.com"))
+                serverNames = listOf(SNIHostName(host))
             }
             it.startHandshake()
             val started = System.currentTimeMillis()
             it.outputStream.write(
-                ("GET /__down?bytes=2000000 HTTP/1.1\r\n" +
-                    "Host: speed.cloudflare.com\r\nConnection: close\r\n\r\n")
+                ("GET $path HTTP/1.1\r\nHost: $host\r\n" +
+                    "User-Agent: BadbanProbe/2.0\r\nConnection: close\r\n\r\n")
                     .toByteArray(Charsets.US_ASCII)
             )
             it.outputStream.flush()
@@ -135,9 +146,9 @@ class ProbeActivity : Activity() {
             val elapsedMs = (System.currentTimeMillis() - started).coerceAtLeast(1)
             val mbps = total * 8.0 / elapsedMs / 1_000.0
             "DOWN_BYTES=$total DOWN_MS=$elapsedMs " +
-                "DOWN_MBPS=${"%.2f".format(mbps)}"
+                "DOWN_MBPS=${"%.2f".format(mbps)} DOWN_SRC=$host"
         }
-    }.getOrElse { "DOWN_ERROR=${it.javaClass.simpleName}" }
+    }
 
     private fun httpsGetReal(address: InetAddress, host: String, path: String): String {
         val socket = javax.net.ssl.SSLSocketFactory.getDefault()

@@ -108,7 +108,6 @@ class TunnelTrafficTest {
 
     /** Other-app TCP warp=on + raw UDP 2/2 through the TUN. */
     private fun assertAetherProbeFlows(label: String): String {
-        shell("logcat -c")
         val deadline = System.currentTimeMillis() + 180_000
         var lastResult: String? = null
         while (System.currentTimeMillis() < deadline) {
@@ -175,10 +174,10 @@ class TunnelTrafficTest {
      *  probe readback, so log lines alone are not evidence). */
     private fun recordEvidence(line: String) {
         android.util.Log.i("BadbanTest", line)
-        runCatching {
-            val dir = context.getExternalFilesDir(null) ?: return
-            java.io.File(dir, "protocol-results.txt").appendText(line + "\n")
-        }
+        // /sdcard/Download survives the post-test uninstall (app
+        // external files do not); CI pulls it as evidence.
+        val safe = line.replace("'", " ").replace("\n", " ")
+        shell("echo '$safe' >> /sdcard/Download/protocol-results.txt")
     }
 
     private fun protocolFullCycle(protocol: AetherProtocol) {
