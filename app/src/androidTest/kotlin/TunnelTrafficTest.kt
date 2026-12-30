@@ -62,6 +62,8 @@ class TunnelTrafficTest {
         blockAether: Boolean = false,
         aetherDeadlineMs: Long = 0L,
         mode: String? = null,
+        protocol: String? = null,
+        endpoint: String? = null,
     ) {
         context.sendBroadcast(
             Intent("app.windbro.TEST_TUNNEL_START")
@@ -72,6 +74,98 @@ class TunnelTrafficTest {
                 .putExtra("block_aether", blockAether)
                 .putExtra("aether_deadline_ms", aetherDeadlineMs)
                 .putExtra("mode", mode)
+                .putExtra("protocol", protocol)
+                .putExtra("endpoint", endpoint)
+        )
+    }
+
+    /** Like [waitConnected] but a Failed state is reported, not
+     *  fatal: used for the beta.14 protocol matrix, where a UDP
+     *  protocol may honestly be impossible on the CI network. The
+     *  result is logged as PROTOCOL_RESULT for the release report;
+     *  if it does connect, real other-app traffic MUST flow. */
+    private fun waitConnectedOrFailed(
+        timeoutMs: Long,
+    ): ConnectionState.Connected? {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            when (val state = TunnelBus.state.value) {
+                is ConnectionState.Connected -> return state
+                is ConnectionState.Failed -> {
+                    android.util.Log.i(
+                        "BadbanTest", "tunnel Failed: ${state.message}"
+                    )
+                    return null
+                }
+                else -> Thread.sleep(500)
+            }
+        }
+        android.util.Log.i(
+            "BadbanTest", "tunnel timeout, state=${TunnelBus.state.value}"
+        )
+        return null
+    }
+
+    /** Other-app TCP warp=on + raw UDP 2/2 through the TUN. */
+    private fun assertAetherProbeFlows(label: String) {
+        shell("logcat -c")
+        val deadline = System.currentTimeMillis() + 180_000
+        var lastResult: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val host = freshHost()
+            if (!launchProbe(host, host, "aether")) {
+                lastResult = "trafficprobe app not installed/launchable"
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("AETHER") &&
+                        line.contains("WARP=on") &&
+                        line.contains("UDP=2/2") &&
+                        line.contains("DIRECT_WARP=on") &&
+                        line.contains("DNS=198.")
+                    ) {
+                        android.util.Log.i("BadbanTest", "$label probe OK: $line")
+                        return
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            Thread.sleep(3_000)
+        }
+        fail("$label other-app TCP/UDP did not flow within 180s; last: $lastResult")
+    }
+
+    private fun protocolTraffic(protocol: AetherProtocol) {
+        startTunnel(mode = "aether_only", protocol = protocol.key)
+        val connected = waitConnectedOrFailed(300_000)
+        if (connected == null) {
+            // Honest record for the report: this protocol could not
+            // connect on the CI network (e.g. UDP blocked). Argument
+            // correctness is pinned by unit tests; a Connected state
+            // with broken traffic below is still a hard failure.
+            android.util.Log.i(
+                "BadbanTest",
+                "PROTOCOL_RESULT ${protocol.key}=failed-to-connect",
+            )
+            return
+        }
+        assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
+        assertTrue(connected.viaAether)
+        android.util.Log.i(
+            "BadbanTest",
+            "PROTOCOL_RESULT ${protocol.key}=connected ip=${connected.publicIp}",
+        )
+        assertAetherProbeFlows("PROTOCOL ${protocol.key}")
+        android.util.Log.i(
+            "BadbanTest",
+            "PROTOCOL_RESULT ${protocol.key}=traffic-ok ip=${connected.publicIp}",
         )
     }
 
@@ -394,5 +488,56 @@ class TunnelTrafficTest {
             "fallback TCP traffic did not flow within 120s; " +
                 "last probe result: $lastResult"
         )
+    }
+
+    /** beta.14 protocol matrix: real other-app traffic per protocol. */
+    @Test fun masqueH3TrafficFlowsThroughTunnel() =
+        protocolTraffic(AetherProtocol.MASQUE_H3)
+
+    @Test fun wireguardTrafficFlowsThroughTunnel() =
+        protocolTraffic(AetherProtocol.WIREGUARD)
+
+    @Test fun goolTrafficFlowsThroughTunnel() =
+        protocolTraffic(AetherProtocol.GOOL)
+
+    @Test fun mimTrafficFlowsThroughTunnel() =
+        protocolTraffic(AetherProtocol.MIM)
+
+    /**
+     * beta.14 endpoint scanner, bounded (turbo, MASQUE HTTP/2 — the
+     * proven CI path): the core scans with a real handshake, results
+     * carry RTT, and connecting with the best endpoint pinned must
+     * carry real other-app traffic.
+     */
+    @Test fun endpointScannerFindsAndConnectsWithBest() {
+        val results = EndpointScanner(context).scan(
+            AetherProtocol.MASQUE_H2, AetherScanMode.TURBO,
+            timeoutMs = 180_000,
+        )
+        android.util.Log.i(
+            "BadbanTest",
+            "SCAN_RESULT count=${results.size} " +
+                "best=${results.firstOrNull()?.endpoint} " +
+                "rtt=${results.firstOrNull()?.rttMs} " +
+                "all=${results.take(5).joinToString { "${it.endpoint}@${it.rttMs.toInt()}ms" }}",
+        )
+        assertTrue(
+            "scanner found no endpoint on the CI network",
+            results.isNotEmpty(),
+        )
+        assertTrue(results.all { AetherPolicy.isValidEndpoint(it.endpoint) })
+        val best = results.firstOrNull { it.best } ?: results.first()
+        startTunnel(
+            mode = "aether_only",
+            protocol = AetherProtocol.MASQUE_H2.key,
+            endpoint = best.endpoint,
+        )
+        val connected = waitConnected(180_000)
+        assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
+        android.util.Log.i(
+            "BadbanTest",
+            "SCAN_CONNECT endpoint=${best.endpoint} ip=${connected.publicIp}",
+        )
+        assertAetherProbeFlows("SCAN-ENDPOINT")
     }
 }

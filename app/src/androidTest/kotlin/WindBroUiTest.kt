@@ -109,7 +109,11 @@ class WindBroUiTest {
         composeRule.onNodeWithText("Badban").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_aether").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_windscribe").assertIsDisplayed()
-        composeRule.onNodeWithTag("aether_info_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("protocol_selector").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("aether_info_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
         composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
         screenshot("01-aether-tab")
         // No account anywhere: connect goes to Aether-only mode.
@@ -484,5 +488,80 @@ class WindBroUiTest {
         assertTrue(info.icon != 0)
         // Asking SystemUI to re-read the tile must never crash, added or not.
         BadbanTileService.requestUpdate(context)
+    }
+
+    /** beta.14: protocol selector + endpoint scanner UI (fake scan),
+     *  saved endpoint save/clear, and scan blocked while connected. */
+    @Test
+    fun protocolSelectorAndScannerFlow() {
+        launch()
+        // All five protocols are offered; MASQUE HTTP/2 is default.
+        composeRule.onNodeWithTag("protocol_selector").performScrollTo()
+            .assertIsDisplayed()
+        for (key in listOf("masque_h2", "masque_h3", "wireguard", "gool", "mim")) {
+            composeRule.onNodeWithTag("protocol_$key").performScrollTo()
+                .assertIsDisplayed()
+        }
+        screenshot("01b-protocol-selector")
+        composeRule.onNodeWithTag("protocol_wireguard").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        screenshot("01c-protocol-wireguard-selected")
+        // Scanner lives in the shared Settings.
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scanner_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("WireGuard", substring = true).assertIsDisplayed()
+        for (mode in listOf("turbo", "balanced", "thorough", "verified", "ironclad")) {
+            composeRule.onNodeWithTag("scan_mode_$mode").performScrollTo().assertIsDisplayed()
+        }
+        screenshot("11b-scanner-settings")
+        composeRule.onNodeWithTag("scan_mode_ironclad").performScrollTo().performClick()
+        composeRule.onNodeWithTag("scan_start_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("scan_log")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("scan_result_162.159.192.1:443")
+            .performScrollTo().assertIsDisplayed()
+        screenshot("11c-scanner-results")
+        // Pick the best endpoint: saved row appears, then clear it.
+        composeRule.onNodeWithTag("use_endpoint_162.159.192.1:443")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("saved_endpoint_row").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("11d-scanner-endpoint-saved")
+        composeRule.onNodeWithTag("clear_endpoint_button").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("saved_endpoint_row")
+            ).fetchSemanticsNodes().isEmpty()
+        )
+        // Scan is blocked while a tunnel is live, with the message.
+        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("scan_blocked").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("11e-scanner-blocked-connected")
+        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
     }
 }

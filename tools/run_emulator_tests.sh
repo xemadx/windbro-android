@@ -64,18 +64,18 @@ export KEYSTORE_PATH=/tmp/badban.p12
 export KEYSTORE_PASSWORD="${BADBAN_KEYSTORE_PASSWORD:-}"
 gradle :app:assembleRelease --stacktrace || exit 1
 APK=app/build/outputs/apk/release/app-x86_64-release.apk
-# Upgrade over the real previous release (beta.11) with the same
-# fixed signing key: install beta.11 first, then upgrade in place.
+# Upgrade over the real previous release (beta.13) with the same
+# fixed signing key: install beta.13 first, then upgrade in place.
 adb uninstall app.windbro || true
-curl -fL --retry 3 -o /tmp/badban-beta11.apk \
-  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.11/Badban-2.0.0-beta.11-x86_64.apk \
-  || { echo "beta.11 download failed"; exit 1; }
-adb install /tmp/badban-beta11.apk || { echo "beta.11 INSTALL FAILED"; exit 1; }
+curl -fL --retry 3 -o /tmp/badban-beta13.apk \
+  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.13/Badban-2.0.0-beta.13-x86_64.apk \
+  || { echo "beta.13 download failed"; exit 1; }
+adb install /tmp/badban-beta13.apk || { echo "beta.13 INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-adb install -r "$APK" || { echo "UPGRADE OVER beta.11 FAILED"; exit 1; }
+adb install -r "$APK" || { echo "UPGRADE OVER beta.13 FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
 adb shell dumpsys package app.windbro | grep -m1 versionName
-echo "signed release APK upgrade over beta.11 OK"
+echo "signed release APK upgrade over beta.13 OK"
 adb uninstall app.windbro || true
 adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode

@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.13** (versionCode 20013), branch `compose-redesign`
+- App: **2.0.0-beta.14** (versionCode 20014), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,26 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.14 — all Aether protocols + endpoint scanner (beta)
+
+- **Protocol selector (Aether tab):** every Aether protocol except
+  Tor/Psiphon — MASQUE HTTP/2 (default), MASQUE HTTP/3, WireGuard,
+  gool (WireGuard in MASQUE, HTTP/2 carrier), mim (MASQUE in
+  MASQUE, HTTP/2 carrier). The selected protocol is exactly the
+  one that connects (no silent switching), the choice is saved,
+  `--tls-verify` is mandatory and ECH stays off.
+- **Endpoint scanner (shared Settings):** runs the core with
+  `--scan turbo|balanced|thorough|verified|ironclad` for the
+  selected protocol — real handshake verification, live log,
+  results with RTT. Saving an endpoint pins exactly that IP for
+  the next connect with the same protocol (`--peer` / `--wg-peer`
+  / `--mim-outer`); it can be cleared any time. Scanning is
+  blocked while a tunnel is live.
+- CI emulator proves real other-app traffic per protocol (where
+  the CI network allows it; `PROTOCOL_RESULT` in logcat), a bounded
+  turbo scan + connect with the scanned endpoint, and upgrade over
+  the real beta.13 APK.
 
 ## beta.13 — complete app: Aether tab + Windscribe tab (beta)
 
