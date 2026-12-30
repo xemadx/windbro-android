@@ -374,8 +374,6 @@ private fun ClientTabSwitch(
     strings: Strings,
     onTab: (ClientTab) -> Unit,
 ) {
-    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current ==
-        androidx.compose.ui.unit.LayoutDirection.Rtl
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -391,14 +389,13 @@ private fun ClientTabSwitch(
             .semantics { contentDescription = "client tab switch" },
     ) {
         val tabWidth = maxWidth / 2
-        // offset() is physical, Row is layout-direction aware: in RTL
-        // the first tab (Aether) sits on the right half.
+        // Modifier.offset(Dp) is layout-direction aware (mirrored in
+        // RTL), matching the Row: Aether is the first tab in both
+        // directions, Windscribe the second. Verified visually in
+        // the emulator screenshots (beta.12 first CI run had this
+        // inverted in RTL).
         val indicatorX by animateDpAsState(
-            targetValue = when {
-                tab == ClientTab.AETHER && rtl -> tabWidth
-                tab == ClientTab.WINDSCRIBE && !rtl -> tabWidth
-                else -> 0.dp
-            },
+            targetValue = if (tab == ClientTab.AETHER) 0.dp else tabWidth,
             animationSpec = spring(dampingRatio = 0.8f, stiffness = 500f),
             label = "tabIndicator",
         )
