@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.11** (versionCode 20011), branch `compose-redesign`
+- App: **2.0.0-beta.12** (versionCode 20012), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -26,6 +26,14 @@ font, real country flags.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.12 — mandatory Aether TLS verification
+
+- `--tls-verify` is now always passed to Aether (its TLS
+  verification is off by default; audit finding), with
+  `AETHER_TLS_VERIFY=1` in the child environment. ECH stays off
+  (never `--ech`/`AETHER_ECH`): gateway pinning can be bypassed
+  when ECH is combined with it.
 
 ## beta.11 — Aether / MASQUE mode (UDP)
 

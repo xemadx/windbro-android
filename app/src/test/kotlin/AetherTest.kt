@@ -33,6 +33,11 @@ class AetherTest {
         )
         assertEquals("/data/app/lib/libaether.so", args.first())
         assertTrue(args.containsAll(listOf("--masque", "--h2", "--turbo", "-4")))
+        // Audit fix (beta.12): TLS verification is off by default in
+        // Aether, so --tls-verify is mandatory; ECH must stay off
+        // because it can bypass gateway pinning.
+        assertTrue(args.contains("--tls-verify"))
+        assertFalse(args.contains("--ech"))
         // Windscribe-carried path: noize fragmentation broke the TLS
         // handshake through a CONNECT relay in the prototype.
         val noizeIndex = args.indexOf("--noize")

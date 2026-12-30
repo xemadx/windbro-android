@@ -81,7 +81,13 @@ object AetherPolicy {
         configPath: String,
     ): List<String> = listOf(
         binaryPath,
-        "--masque", "--h2", "--turbo", "-4",
+        // --tls-verify is mandatory (beta.12, Aether audit): Aether's
+        // TLS verification is OFF by default, so without this flag a
+        // MITM on the path after the Windscribe proxy could fake the
+        // MASQUE gateway / registration API. ECH stays OFF (never
+        // pass --ech / AETHER_ECH): the audit found gateway pinning
+        // can be bypassed when ECH is combined with it.
+        "--masque", "--h2", "--turbo", "-4", "--tls-verify",
         "--upstream", "http://127.0.0.1:$bridgePort",
         "--bind", "127.0.0.1:$socksPort",
         "--config", configPath,
@@ -448,6 +454,9 @@ class AetherChain(
                 .redirectErrorStream(true)
             builder.environment()["HOME"] = workDir.absolutePath
             builder.environment()["TMPDIR"] = context.cacheDir.absolutePath
+            // Belt and braces with --tls-verify; ECH explicitly off.
+            builder.environment()["AETHER_TLS_VERIFY"] = "1"
+            builder.environment().remove("AETHER_ECH")
             val proc = builder.start()
             process = proc
             Thread {
