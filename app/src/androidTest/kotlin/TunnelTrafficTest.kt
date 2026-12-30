@@ -140,6 +140,21 @@ class TunnelTrafficTest {
             Thread.sleep(3_000)
         }
         fail("$label other-app TCP/UDP did not flow within 180s; last: $lastResult")
+        throw AssertionError("unreachable")
+    }
+
+    private fun waitConnected(timeoutMs: Long): ConnectionState.Connected {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            when (val state = TunnelBus.state.value) {
+                is ConnectionState.Connected -> return state
+                is ConnectionState.Failed ->
+                    fail("tunnel engine failed to start: ${state.message}")
+                else -> Thread.sleep(500)
+            }
+        }
+        fail("tunnel did not reach Connected, state=${TunnelBus.state.value}")
+        throw AssertionError("unreachable")
     }
 
     /**
