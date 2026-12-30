@@ -71,20 +71,67 @@ class ProbeActivity : Activity() {
      */
     private fun runAetherChecks(host: String): String {
         val fakeIp = resolveFakeIp("www.cloudflare.com")
-        val trace = httpsGetReal(fakeIp, "www.cloudflare.com", "/cdn-cgi/trace")
+        // Latency: three timed trace round-trips, report the median.
+        val traceTimes = mutableListOf<Long>()
+        var trace = ""
+        repeat(3) {
+            val started = System.currentTimeMillis()
+            trace = httpsGetReal(fakeIp, "www.cloudflare.com", "/cdn-cgi/trace")
+            traceTimes += System.currentTimeMillis() - started
+        }
+        val traceMs = traceTimes.sorted()[1]
         val warp = trace.lineSequence()
             .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
         val exitIp = trace.lineSequence()
             .firstOrNull { it.startsWith("ip=") }?.substringAfter("ip=")?.trim()
+        val udpStarted = System.currentTimeMillis()
         val udpOk = listOf("8.8.8.8", "1.1.1.1").count { udpDns(it) }
+        val udpMs = System.currentTimeMillis() - udpStarted
         val directTrace = httpsGetReal(
             InetAddress.getByName("1.1.1.1"), "one.one.one.one", "/cdn-cgi/trace"
         )
         val directWarp = directTrace.lineSequence()
             .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
+        val speed = downloadSpeed()
         return "AETHER host=$host DNS=${fakeIp.hostAddress} WARP=$warp " +
-            "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp"
+            "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp " +
+            "TRACE_MS=$traceMs UDP_MS=$udpMs $speed"
     }
+
+    /** Download throughput through the tunnel: 2 MB from
+     *  speed.cloudflare.com, timed. Reported as numbers only; a
+     *  failure here does not mask the warp/UDP proof above. */
+    private fun downloadSpeed(): String = runCatching {
+        val address = resolveFakeIp("speed.cloudflare.com")
+        val socket = javax.net.ssl.SSLSocketFactory.getDefault()
+            .createSocket() as javax.net.ssl.SSLSocket
+        socket.use {
+            it.connect(InetSocketAddress(address, 443), 15_000)
+            it.soTimeout = 30_000
+            it.sslParameters = it.sslParameters.apply {
+                serverNames = listOf(SNIHostName("speed.cloudflare.com"))
+            }
+            it.startHandshake()
+            val started = System.currentTimeMillis()
+            it.outputStream.write(
+                ("GET /__down?bytes=2000000 HTTP/1.1\r\n" +
+                    "Host: speed.cloudflare.com\r\nConnection: close\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            it.outputStream.flush()
+            val buffer = ByteArray(65_536)
+            var total = 0L
+            while (true) {
+                val n = it.inputStream.read(buffer)
+                if (n < 0) break
+                total += n
+            }
+            val elapsedMs = (System.currentTimeMillis() - started).coerceAtLeast(1)
+            val mbps = total * 8.0 / elapsedMs / 1_000.0
+            "DOWN_BYTES=$total DOWN_MS=$elapsedMs " +
+                "DOWN_MBPS=${"%.2f".format(mbps)}"
+        }
+    }.getOrElse { "DOWN_ERROR=${it.javaClass.simpleName}" }
 
     private fun httpsGetReal(address: InetAddress, host: String, path: String): String {
         val socket = javax.net.ssl.SSLSocketFactory.getDefault()
