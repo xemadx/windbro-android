@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                     onRetryServers = { vm.loadServers() },
                     onLanguage = vm::setLanguage,
                     onAllowLan = vm::setAllowLan,
+                    onAetherEnabled = vm::setAetherEnabled,
                     onSignOut = vm::signOut,
                 )
             }

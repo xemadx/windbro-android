@@ -38,6 +38,21 @@ object MockProxy {
     @Volatile var port: Int = 0
         private set
 
+    /** Fallback test: refuse every Cloudflare authority (WARP API +
+     *  MASQUE gateways) so the Aether leg cannot come up and the
+     *  tunnel must fall back to TCP-only through this same mock. */
+    @Volatile var blockCloudflare: Boolean = false
+
+    internal fun isCloudflareAuthority(host: String): Boolean =
+        host.endsWith(".cloudflare.com") ||
+            host.endsWith(".cloudflareaccess.com") ||
+            host.endsWith(".cloudflareclient.com") ||
+            host.startsWith("162.159.") ||
+            host.startsWith("188.114.") ||
+            host.startsWith("104.28.") ||
+            host.startsWith("104.16.") ||
+            host.startsWith("172.64.")
+
     fun start(): Int {
         stop()
         val socket = ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
@@ -93,6 +108,14 @@ object MockProxy {
             val targetPort = authority.substringAfterLast(":").toIntOrNull() ?: 443
             val hasAuth = headers.contains("Proxy-Authorization:", ignoreCase = true)
             Log.i("BadbanTest", "mock CONNECT $authority auth=$hasAuth")
+            if (blockCloudflare && isCloudflareAuthority(host)) {
+                Log.i("BadbanTest", "mock BLOCKED cloudflare CONNECT $authority")
+                client.getOutputStream().write(
+                    "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"
+                        .toByteArray(Charsets.US_ASCII)
+                )
+                return
+            }
             val out = client.getOutputStream()
             out.write(
                 "HTTP/1.1 200 Connection Established\r\n\r\n"
@@ -225,6 +248,9 @@ class TestTunnelReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
             ACTION_START -> {
+                val aether = intent.getBooleanExtra(EXTRA_AETHER, false)
+                MockProxy.blockCloudflare =
+                    intent.getBooleanExtra(EXTRA_BLOCK_AETHER, false)
                 val port = MockProxy.start()
                 PendingConfig.put(
                     PendingConfig.Config(
@@ -235,8 +261,11 @@ class TestTunnelReceiver : BroadcastReceiver() {
                         hostnames = listOf("ams-001.windscribe.com"),
                         creds = ProxyCreds("testuser", "testpass"),
                         allowLan = false,
+                        aetherEnabled = aether,
                         testProxyIp = "127.0.0.1",
                         testProxyPort = port,
+                        testAetherDeadlineMs =
+                            intent.getLongExtra(EXTRA_AETHER_DEADLINE_MS, 0L),
                     )
                 )
                 context.startForegroundService(
@@ -250,6 +279,7 @@ class TestTunnelReceiver : BroadcastReceiver() {
                     Intent(context, TunnelService::class.java)
                         .setAction(TunnelService.ACTION_STOP)
                 )
+                MockProxy.blockCloudflare = false
                 MockProxy.stop()
                 Log.i("BadbanTest", "test tunnel stop requested")
             }
@@ -259,5 +289,8 @@ class TestTunnelReceiver : BroadcastReceiver() {
     companion object {
         const val ACTION_START = "app.windbro.TEST_TUNNEL_START"
         const val ACTION_STOP = "app.windbro.TEST_TUNNEL_STOP"
+        const val EXTRA_AETHER = "aether"
+        const val EXTRA_BLOCK_AETHER = "block_aether"
+        const val EXTRA_AETHER_DEADLINE_MS = "aether_deadline_ms"
     }
 }

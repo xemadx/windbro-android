@@ -149,7 +149,7 @@ object TileConnector {
         try {
             val creds = RealRepository().getCredentials(session.authHash)
             if (!TunnelBus.isCurrent(epoch)) return
-            RealTunnelController(context).connect(selected, creds, store.allowLan)
+            RealTunnelController(context).connect(selected, creds, store.allowLan, store.aetherEnabled)
         } catch (e: Exception) {
             if (TunnelBus.isCurrent(epoch)) {
                 TunnelBus.force(

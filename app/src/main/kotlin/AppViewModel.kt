@@ -23,6 +23,7 @@ data class UiState(
     val favorites: Set<String> = emptySet(),
     val recent: List<String> = emptyList(),
     val allowLan: Boolean = false,
+    val aetherEnabled: Boolean = true,
     val loadingServers: Boolean = false,
     val pinging: Boolean = false,
     val loggingIn: Boolean = false,
@@ -47,6 +48,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             favorites = store.favorites,
             recent = store.recent,
             allowLan = store.allowLan,
+            aetherEnabled = store.aetherEnabled,
             selectedKey = store.loadSelected()?.key,
         )
     )
@@ -84,6 +86,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllowLan(allow: Boolean) {
         store.allowLan = allow
         _state.update { it.copy(allowLan = allow) }
+    }
+
+    fun setAetherEnabled(enabled: Boolean) {
+        store.aetherEnabled = enabled
+        _state.update { it.copy(aetherEnabled = enabled) }
     }
 
     fun navigate(screen: Screen) {
@@ -358,7 +365,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 // Disconnect (or a newer attempt) while credentials
                 // were loading wins: never start a cancelled tunnel.
                 if (!TunnelBus.isCurrent(epoch)) return@launch
-                tunnel.connect(center, creds, state.allowLan)
+                tunnel.connect(center, creds, state.allowLan, state.aetherEnabled)
                 val recent = (listOf(center.key) + state.recent).distinct().take(8)
                 store.recent = recent
                 if (!fakeMode) store.saveSelected(center)
@@ -412,6 +419,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     lang = it.lang,
                     favorites = it.favorites,
                     allowLan = it.allowLan,
+                    aetherEnabled = it.aetherEnabled,
                     screen = Screen.LOGIN,
                 )
             }

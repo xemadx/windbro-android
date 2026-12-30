@@ -96,6 +96,50 @@ class ConfigTest {
         }
     }
 
+    @Test fun aetherConfigSocksOutboundNoUdpReject() {
+        val config = SingBoxConfig.build(
+            listOf(host("ams-001.windscribe.com")),
+            creds, allowLan = false,
+            logPath = "/data/engine.log", cachePath = "/data/cache.db",
+            aetherSocksPort = 1819,
+        )
+        val text = config.toString()
+        // Single SOCKS5 outbound to local Aether, still final=proxy,
+        // still gVisor TUN, still no urltest/direct fallback.
+        assertEquals("proxy", config.getJSONObject("route").getString("final"))
+        assertFalse(config.getJSONObject("route").getBoolean("auto_detect_interface"))
+        val tun = config.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("gvisor", tun.getString("stack"))
+        assertEquals(1400, tun.getInt("mtu"))
+        val outbounds = config.getJSONArray("outbounds").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        val socks = outbounds.filter { it.getString("type") == "socks" }
+        assertEquals(1, socks.size)
+        assertEquals("127.0.0.1", socks[0].getString("server"))
+        assertEquals(1819, socks[0].getInt("server_port"))
+        assertEquals("5", socks[0].getString("version"))
+        assertTrue(outbounds.none { it.getString("type") == "http" })
+        // UDP must NOT be rejected in Aether mode (it rides SOCKS5
+        // UDP ASSOCIATE -> MASQUE), DNS hijack stays.
+        assertFalse(text.contains("\"network\":\"udp\""))
+        assertTrue(text.contains("hijack-dns"))
+        assertTrue(text.contains("fakeip"))
+        assertFalse(text.contains("urltest"))
+        // Proxy credentials must not leak into the Aether config:
+        // they belong to the in-app bridge, in memory only.
+        assertFalse(text.contains("\"password\""))
+    }
+
+    @Test fun aetherConfigHostileHostnameStillRejected() {
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                listOf(host("evil.example.com")), creds, false, "/l", "/c",
+                aetherSocksPort = 1819,
+            )
+        }
+    }
+
     @Test fun ipv4Validation() {
         assertTrue(SingBoxConfig.isIpv4("203.0.113.10"))
         assertFalse(SingBoxConfig.isIpv4("999.1.1.1"))

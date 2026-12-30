@@ -125,6 +125,40 @@ class Store(context: Context) {
         get() = prefs.getBoolean(KEY_ALLOW_LAN, false)
         set(value) { prefs.edit().putBoolean(KEY_ALLOW_LAN, value).apply() }
 
+    /** Aether/MASQUE mode (UDP via WARP). Default ON in beta.11:
+     *  the chain is proven end-to-end and any Aether/WARP failure
+     *  falls back automatically to the TCP-only Windscribe tunnel,
+     *  so the worst case is the old behaviour plus one bounded
+     *  connect delay. The exit IP becomes the WARP exit and the UI
+     *  says so. Turning it off restores exact beta.10 behaviour. */
+    var aetherEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AETHER, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AETHER, value).apply()
+            // Toggling always re-arms Aether: clear any failure
+            // cooldown so the next connect really tries again.
+            clearAetherFailure()
+        }
+
+    /** Last Aether failure (center + time) for the fallback
+     *  cooldown; non-sensitive. */
+    var aetherFailureAtMs: Long
+        get() = prefs.getLong(KEY_AETHER_FAIL_AT, 0L)
+        private set(value) { prefs.edit().putLong(KEY_AETHER_FAIL_AT, value).apply() }
+
+    var aetherFailureCenterKey: String?
+        get() = prefs.getString(KEY_AETHER_FAIL_CENTER, null)
+        private set(value) { prefs.edit().putString(KEY_AETHER_FAIL_CENTER, value).apply() }
+
+    fun recordAetherFailure(centerKey: String) {
+        aetherFailureAtMs = System.currentTimeMillis()
+        aetherFailureCenterKey = centerKey
+    }
+
+    fun clearAetherFailure() {
+        prefs.edit().remove(KEY_AETHER_FAIL_AT).remove(KEY_AETHER_FAIL_CENTER).apply()
+    }
+
     var favorites: Set<String>
         get() = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
         set(value) { prefs.edit().putStringSet(KEY_FAVORITES, value).apply() }
@@ -180,6 +214,9 @@ class Store(context: Context) {
         private const val KEY_ALC = "alc"
         private const val KEY_LANG = "lang"
         private const val KEY_ALLOW_LAN = "allow_lan"
+        private const val KEY_AETHER = "aether_enabled"
+        private const val KEY_AETHER_FAIL_AT = "aether_fail_at"
+        private const val KEY_AETHER_FAIL_CENTER = "aether_fail_center"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_RECENT = "recent"
         private const val KEY_SELECTED = "selected_server"

@@ -15,6 +15,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="Badban"
+        android:extractNativeLibs="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.WindBro"
         android:usesCleartextTraffic="false">
@@ -35,6 +36,7 @@
             android:exported="true"
             android:icon="@drawable/ic_tile_badban"
             android:label="Badban"
+        android:extractNativeLibs="true"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

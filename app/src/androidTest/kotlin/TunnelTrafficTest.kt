@@ -57,6 +57,36 @@ class TunnelTrafficTest {
         )
     }
 
+    private fun startTunnel(
+        aether: Boolean = false,
+        blockAether: Boolean = false,
+        aetherDeadlineMs: Long = 0L,
+    ) {
+        context.sendBroadcast(
+            Intent("app.windbro.TEST_TUNNEL_START")
+                .setComponent(
+                    ComponentName("app.windbro", "app.windbro.TestTunnelReceiver")
+                )
+                .putExtra("aether", aether)
+                .putExtra("block_aether", blockAether)
+                .putExtra("aether_deadline_ms", aetherDeadlineMs)
+        )
+    }
+
+    private fun waitConnected(timeoutMs: Long): ConnectionState.Connected {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            when (val state = TunnelBus.state.value) {
+                is ConnectionState.Connected -> return state
+                is ConnectionState.Failed ->
+                    fail("tunnel engine failed to start: ${state.message}")
+                else -> Thread.sleep(500)
+            }
+        }
+        fail("tunnel did not reach Connected, state=${TunnelBus.state.value}")
+        throw AssertionError("unreachable")
+    }
+
     @Before fun setUp() {
         // Pre-grant VPN consent (no dialog in CI). Shell uid may set
         // this app-op; run_emulator_tests.sh does the same via adb.
@@ -104,7 +134,6 @@ class TunnelTrafficTest {
         Thread.sleep(1_000)
         send("app.windbro.TEST_TUNNEL_STOP")
         Thread.sleep(1_000)
-        send("app.windbro.TEST_TUNNEL_START")
     }
 
     @After fun tearDown() {
@@ -120,22 +149,9 @@ class TunnelTrafficTest {
     private fun freshHost(): String = "t${System.nanoTime()}.example.test"
 
     @Test fun otherAppTrafficFlowsThroughTunnel() {
-        // The engine must actually reach Connected first; if it
-        // fails, surface the exact state instead of timing out on DNS.
-        val connectDeadline = System.currentTimeMillis() + 60_000
-        while (System.currentTimeMillis() < connectDeadline) {
-            when (val state = TunnelBus.state.value) {
-                is ConnectionState.Connected -> break
-                is ConnectionState.Failed ->
-                    fail("tunnel engine failed to start: ${state.message}")
-                else -> Thread.sleep(500)
-            }
-            if (TunnelBus.state.value is ConnectionState.Connected) break
-        }
-        assertTrue(
-            "tunnel did not reach Connected, state=${TunnelBus.state.value}",
-            TunnelBus.state.value is ConnectionState.Connected,
-        )
+        startTunnel(aether = false)
+        val connected = waitConnected(60_000)
+        assertTrue("TCP-only mode must not claim Aether", !connected.viaAether)
 
         // Clear logcat so the filtered readback stays small: the
         // shell-command output is truncated when it grows large,
@@ -192,6 +208,130 @@ class TunnelTrafficTest {
         }
         fail(
             "other-app traffic did not flow through the tunnel within 120s; " +
+                "last probe result: $lastResult"
+        )
+    }
+
+    private fun launchProbe(host: String, httpsHost: String, mode: String): Boolean =
+        runCatching {
+            context.startActivity(
+                Intent("app.windbro.probe.RUN")
+                    .setComponent(
+                        ComponentName(
+                            "app.windbro.probe",
+                            "app.windbro.probe.ProbeActivity",
+                        )
+                    )
+                    .putExtra("host", host)
+                    .putExtra("https_host", httpsHost)
+                    .putExtra("mode", mode)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+
+    /**
+     * Aether mode end-to-end in the emulator: the mock stands in for
+     * the Windscribe HTTPS proxy (plain CONNECT + auth, relaying to
+     * the real Cloudflare WARP API/gateways), the real unmodified
+     * Aether x86_64 binary runs as a separate process, and the
+     * trafficprobe other app must prove TCP exits via WARP
+     * (warp=on) and raw UDP DNS replies arrive through the TUN.
+     * First run also provisions the free WARP identity, hence the
+     * long connect deadline.
+     */
+    @Test fun aetherUdpTrafficFlowsThroughTunnel() {
+        startTunnel(aether = true)
+        val connected = waitConnected(240_000)
+        assertTrue(
+            "expected Aether mode, got viaAether=${connected.viaAether} " +
+                "fallback=${connected.fallback} ip=${connected.publicIp}",
+            connected.viaAether && !connected.fallback,
+        )
+        shell("logcat -c")
+        val deadline = System.currentTimeMillis() + 180_000
+        var lastResult: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val host = freshHost()
+            if (!launchProbe(host, host, "aether")) {
+                lastResult = "trafficprobe app not installed/launchable"
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 60_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("AETHER") &&
+                        line.contains("WARP=on") &&
+                        line.contains("UDP=2/2") &&
+                        line.contains("DIRECT_WARP=on") &&
+                        line.contains("DNS=198.")
+                    ) {
+                        return // TCP via WARP + real UDP through TUN
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            Thread.sleep(3_000)
+        }
+        fail(
+            "Aether other-app TCP/UDP did not flow within 180s; " +
+                "last probe result: $lastResult"
+        )
+    }
+
+    /**
+     * Fallback: with every Cloudflare authority refused by the mock
+     * (WARP leg dead), Aether mode must fall back automatically to
+     * the TCP-only tunnel and other-app TCP must still flow.
+     */
+    @Test fun aetherFailureFallsBackToTcpOnly() {
+        startTunnel(
+            aether = true,
+            blockAether = true,
+            aetherDeadlineMs = 30_000,
+        )
+        val connected = waitConnected(120_000)
+        assertTrue(
+            "expected TCP-only fallback, got viaAether=${connected.viaAether} " +
+                "fallback=${connected.fallback}",
+            !connected.viaAether && connected.fallback,
+        )
+        shell("logcat -c")
+        val deadline = System.currentTimeMillis() + 120_000
+        var lastResult: String? = null
+        while (System.currentTimeMillis() < deadline) {
+            val host = freshHost()
+            val httpsHost = freshHost()
+            if (!launchProbe(host, httpsHost, "tcp")) {
+                lastResult = "trafficprobe app not installed/launchable"
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 30_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("HTTP=CONNECT=") &&
+                        line.contains("CONNECT=$host:80") &&
+                        line.contains("AUTH=true") &&
+                        line.contains("CONNECT=$httpsHost:443")
+                    ) {
+                        return // TCP-only fallback carries real traffic
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            Thread.sleep(3_000)
+        }
+        fail(
+            "fallback TCP traffic did not flow within 120s; " +
                 "last probe result: $lastResult"
         )
     }

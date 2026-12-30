@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -25,8 +27,11 @@ class ProbeActivity : Activity() {
         super.onCreate(savedInstanceState)
         val host = intent.getStringExtra(EXTRA_HOST) ?: "example.test"
         val httpsHost = intent.getStringExtra(EXTRA_HTTPS_HOST) ?: host
+        val mode = intent.getStringExtra(EXTRA_MODE) ?: "tcp"
         Thread {
-            val result = runCatching { runChecks(host, httpsHost) }
+            val result = runCatching {
+                if (mode == "aether") runAetherChecks(host) else runChecks(host, httpsHost)
+            }
                 .getOrElse { "ERROR host=$host ${it.javaClass.simpleName}: ${it.message}" }
             // One log line; the test reads it via shell logcat
             // (broadcasts to the test package are AppsFilter-blocked).
@@ -51,6 +56,97 @@ class ProbeActivity : Activity() {
             "HTTPS_DNS=${httpsFakeIp.hostAddress} HTTPS=${marker(https)} " +
             "DIRECT=${marker(direct)}"
     }
+
+    /**
+     * Aether mode checks from this other-app UID, inside the TUN:
+     * - HTTPS to www.cloudflare.com/cdn-cgi/trace must show warp=on
+     *   (proves TCP really exits via WARP, not the mock/Windscribe);
+     * - raw UDP DNS queries to 8.8.8.8 and 1.1.1.1 :53 must get
+     *   replies (proves UDP through TUN -> SOCKS5 UDP ASSOCIATE ->
+     *   MASQUE; in TCP-only mode UDP is rejected and this times out);
+     * - HTTPS to literal 1.1.1.1 trace must also show warp=on
+     *   (direct-IP TCP, no DNS involved).
+     * [host] is only a unique marker so the test can find this
+     * attempt's log line.
+     */
+    private fun runAetherChecks(host: String): String {
+        val fakeIp = resolveFakeIp("www.cloudflare.com")
+        val trace = httpsGetReal(fakeIp, "www.cloudflare.com", "/cdn-cgi/trace")
+        val warp = trace.lineSequence()
+            .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
+        val exitIp = trace.lineSequence()
+            .firstOrNull { it.startsWith("ip=") }?.substringAfter("ip=")?.trim()
+        val udpOk = listOf("8.8.8.8", "1.1.1.1").count { udpDns(it) }
+        val directTrace = httpsGetReal(
+            InetAddress.getByName("1.1.1.1"), "one.one.one.one", "/cdn-cgi/trace"
+        )
+        val directWarp = directTrace.lineSequence()
+            .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
+        return "AETHER host=$host DNS=${fakeIp.hostAddress} WARP=$warp " +
+            "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp"
+    }
+
+    private fun httpsGetReal(address: InetAddress, host: String, path: String): String {
+        val socket = javax.net.ssl.SSLSocketFactory.getDefault()
+            .createSocket() as javax.net.ssl.SSLSocket
+        socket.use {
+            it.connect(InetSocketAddress(address, 443), 15_000)
+            it.soTimeout = 15_000
+            it.sslParameters = it.sslParameters.apply {
+                serverNames = listOf(SNIHostName(host))
+            }
+            it.startHandshake()
+            // The socket connected to a fake-IP, so endpoint
+            // identification would check the wrong name; verify the
+            // certificate against the real hostname explicitly.
+            check(
+                javax.net.ssl.HttpsURLConnection.getDefaultHostnameVerifier()
+                    .verify(host, it.session)
+            ) { "certificate does not match $host" }
+            it.outputStream.write(
+                ("GET $path HTTP/1.1\r\nHost: $host\r\nConnection: close\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            it.outputStream.flush()
+            return it.inputStream.bufferedReader().readText()
+        }
+    }
+
+    /** One raw DNS-over-UDP query; true only on a matching reply. */
+    private fun udpDns(server: String): Boolean = runCatching {
+        val txid = (System.nanoTime() and 0xFFFF).toInt()
+        val query = mutableListOf<Byte>()
+        query += (txid shr 8).toByte(); query += txid.toByte()
+        query += 0x01; query += 0x00 // RD
+        query += 0x00; query += 0x01 // QDCOUNT
+        query += 0x00; query += 0x00
+        query += 0x00; query += 0x00
+        query += 0x00; query += 0x00
+        for (label in listOf("example", "com")) {
+            query += label.length.toByte()
+            label.forEach { query += it.code.toByte() }
+        }
+        query += 0x00
+        query += 0x00; query += 0x01 // A
+        query += 0x00; query += 0x01 // IN
+        DatagramSocket().use { socket ->
+            socket.soTimeout = 10_000
+            val bytes = query.toByteArray()
+            socket.send(
+                DatagramPacket(
+                    bytes, bytes.size,
+                    InetAddress.getByName(server), 53,
+                )
+            )
+            val buffer = ByteArray(2048)
+            val reply = DatagramPacket(buffer, buffer.size)
+            socket.receive(reply)
+            val data = reply.data
+            val replyTxid = ((data[0].toInt() and 0xFF) shl 8) or (data[1].toInt() and 0xFF)
+            val answers = ((data[6].toInt() and 0xFF) shl 8) or (data[7].toInt() and 0xFF)
+            replyTxid == txid && answers >= 1
+        }
+    }.getOrDefault(false)
 
     private fun resolveFakeIp(host: String): InetAddress {
         val addresses = InetAddress.getAllByName(host)
@@ -105,6 +201,7 @@ class ProbeActivity : Activity() {
 
     companion object {
         const val EXTRA_HOST = "host"
+        const val EXTRA_MODE = "mode"
         const val EXTRA_HTTPS_HOST = "https_host"
         const val EXTRA_RESULT = "result"
         const val ACTION_RESULT = "app.windbro.probe.RESULT"

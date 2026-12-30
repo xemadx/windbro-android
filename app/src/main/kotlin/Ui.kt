@@ -122,6 +122,7 @@ fun WindBroApp(
     onRetryServers: () -> Unit,
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
+    onAetherEnabled: (Boolean) -> Unit,
     onSignOut: () -> Unit,
 ) {
     Box(
@@ -156,7 +157,7 @@ fun WindBroApp(
                     onConnectToggle,
                 )
                 Screen.SETTINGS -> SettingsScreen(
-                    state, onNavigate, onLanguage, onAllowLan, onSignOut
+                    state, onNavigate, onLanguage, onAllowLan, onAetherEnabled, onSignOut
                 )
             }
         }
@@ -454,7 +455,13 @@ private fun MainScreen(
                     .semantics { contentDescription = "connection status" },
             )
             val detail = when (connection) {
-                is ConnectionState.Connected -> "${strings.publicIp}: ${connection.publicIp}"
+                is ConnectionState.Connected -> when {
+                    connection.viaAether ->
+                        "${strings.warpIp}: ${connection.publicIp} · ${strings.udpActive}"
+                    connection.fallback ->
+                        "${strings.publicIp}: ${connection.publicIp} · ${strings.fallbackTcp}"
+                    else -> "${strings.publicIp}: ${connection.publicIp}"
+                }
                 is ConnectionState.Failed -> connection.message
                 else -> if (connection is ConnectionState.Disconnected) strings.tapToConnect
                 else strings.tapToDisconnect
@@ -613,7 +620,7 @@ private fun MainScreen(
             }
             Spacer(Modifier.height(28.dp))
             Text(
-                "Badban ${BuildConfig.VERSION_NAME} · sing-box 1.14.11",
+                "Badban ${BuildConfig.VERSION_NAME} · sing-box 1.14.11 · Aether ${AetherInfo.VERSION} (${AetherInfo.LICENSE})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -1128,6 +1135,7 @@ private fun SettingsScreen(
     onNavigate: (Screen) -> Unit,
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
+    onAetherEnabled: (Boolean) -> Unit,
     onSignOut: () -> Unit,
 ) {
     val strings = state.strings
@@ -1206,6 +1214,46 @@ private fun SettingsScreen(
                         modifier = Modifier.testTag("allow_lan_switch").semantics { contentDescription = "allow lan switch" },
                     )
                 }
+            }
+            SettingsCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(strings.aetherMode, style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            strings.aetherHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = state.aetherEnabled,
+                        onCheckedChange = onAetherEnabled,
+                        modifier = Modifier.testTag("aether_switch").semantics { contentDescription = "aether switch" },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    strings.aetherLicense,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(
+                                        Intent.ACTION_VIEW,
+                                        android.net.Uri.parse(AetherInfo.SOURCE_URL),
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                            }
+                        }
+                        .testTag("aether_license")
+                        .semantics { contentDescription = "aether license" },
+                )
             }
             SettingsCard {
                 Text(strings.killSwitch, style = MaterialTheme.typography.titleMedium)
@@ -1319,7 +1367,7 @@ private fun SettingsScreen(
                 ),
             ) { Text(strings.signOut) }
             Text(
-                "Badban ${BuildConfig.VERSION_NAME} · sing-box 1.14.11",
+                "Badban ${BuildConfig.VERSION_NAME} · sing-box 1.14.11 · Aether ${AetherInfo.VERSION} (${AetherInfo.LICENSE})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

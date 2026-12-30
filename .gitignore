@@ -9,3 +9,5 @@ local.properties
 *.keystore
 *.hprof
 captures/
+# Aether binaries are fetched pinned+hash-verified in CI (tools/fetch_aether.sh)
+app/src/main/jniLibs/*/libaether.so

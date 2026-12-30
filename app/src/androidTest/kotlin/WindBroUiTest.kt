@@ -297,6 +297,7 @@ class WindBroUiTest {
         login()
         composeRule.onNodeWithTag("settings_button").performClick()
         composeRule.onNodeWithTag("allow_lan_switch").assertIsDisplayed()
+        composeRule.onNodeWithTag("aether_switch").performScrollTo().assertIsDisplayed()
         screenshot("11-settings-fa")
         composeRule.onNodeWithContentDescription("language en").performClick()
         composeRule.waitForIdle()

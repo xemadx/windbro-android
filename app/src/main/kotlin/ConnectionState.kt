@@ -6,7 +6,17 @@ sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data class Connecting(val centerKey: String) : ConnectionState
     data class Probing(val centerKey: String) : ConnectionState
-    data class Connected(val centerKey: String, val publicIp: String, val sinceMs: Long) : ConnectionState
+    /** [publicIp] is the real exit IP: the WARP exit in Aether mode
+     *  ([viaAether] true, UDP active), otherwise the Windscribe exit.
+     *  [fallback] true means Aether was enabled but failed and the
+     *  tunnel fell back to TCP-only automatically. */
+    data class Connected(
+        val centerKey: String,
+        val publicIp: String,
+        val sinceMs: Long,
+        val viaAether: Boolean = false,
+        val fallback: Boolean = false,
+    ) : ConnectionState
     /** Watchdog confirmed the tunnel died; reconnecting to the SAME pinned host. */
     data class Reconnecting(val centerKey: String, val attempt: Int) : ConnectionState
     data class Disconnecting(val centerKey: String?) : ConnectionState

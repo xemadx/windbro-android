@@ -65,6 +65,12 @@ data class Strings(
     val tileAdded: String,
     val freeServers: String,
     val proServers: String,
+    val aetherMode: String,
+    val aetherHint: String,
+    val warpIp: String,
+    val udpActive: String,
+    val fallbackTcp: String,
+    val aetherLicense: String,
 )
 
 val FaStrings = Strings(
@@ -131,6 +137,12 @@ val FaStrings = Strings(
     tileAdded = "کاشی اضافه شد",
     freeServers = "سرورهای رایگان",
     proServers = "سرورهای Pro",
+    aetherMode = "حالت Aether (UDP + تماس و بازی)",
+    aetherHint = "روشن (پیش‌فرض): ترافیک از Windscribe رد می‌شود و بعد از WARP بیرون می‌آید؛ UDP فعال می‌شود (تماس تلگرام، بازی) و IP خروجی، IP وارپ است. اگر Aether/WARP خراب شود، خودش خودکار به حالت TCP-only برمی‌گردد. خاموش: دقیقاً رفتار قبلی (فقط TCP).",
+    warpIp = "IP خروجی WARP",
+    udpActive = "UDP فعال",
+    fallbackTcp = "حالت پشتیبان TCP-only (Aether وصل نشد)",
+    aetherLicense = "Aether یک برنامه جدا و دست‌نخورده با لایسنس AGPL-3.0 است؛ سورس: github.com/CluvexStudio/Aether",
 )
 
 val EnStrings = Strings(
@@ -197,6 +209,12 @@ val EnStrings = Strings(
     tileAdded = "Tile added",
     freeServers = "Free servers",
     proServers = "Pro servers",
+    aetherMode = "Aether mode (UDP + calls & games)",
+    aetherHint = "On (default): traffic goes through Windscribe, then exits via WARP; UDP works (Telegram calls, games) and the exit IP is the WARP IP. If Aether/WARP fails it falls back to TCP-only automatically. Off: exact previous behaviour (TCP only).",
+    warpIp = "WARP exit IP",
+    udpActive = "UDP active",
+    fallbackTcp = "TCP-only fallback (Aether failed)",
+    aetherLicense = "Aether is a separate, unmodified AGPL-3.0 program; source: github.com/CluvexStudio/Aether",
 )
 
 fun stringsFor(lang: String): Strings = if (lang == "en") EnStrings else FaStrings

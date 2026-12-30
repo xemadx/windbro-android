@@ -56,7 +56,7 @@ object TunnelBus {
 }
 
 interface TunnelController {
-    fun connect(center: DataCenter, creds: ProxyCreds, allowLan: Boolean)
+    fun connect(center: DataCenter, creds: ProxyCreds, allowLan: Boolean, aetherEnabled: Boolean)
     fun disconnect()
 }
 
@@ -68,7 +68,9 @@ class FakeTunnelController(
     private val probeIp: String = "203.0.113.7",
     private val delayMs: Long = 350,
 ) : TunnelController {
-    override fun connect(center: DataCenter, creds: ProxyCreds, allowLan: Boolean) {
+    override fun connect(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean, aetherEnabled: Boolean,
+    ) {
         val epoch = TunnelBus.beginAttempt()
         if (!TunnelBus.transition(ConnectionState.Connecting(center.key))) {
             TunnelBus.force(ConnectionState.Connecting(center.key))
@@ -80,7 +82,10 @@ class FakeTunnelController(
             Thread.sleep(delayMs)
             if (!TunnelBus.isCurrent(epoch)) return@Thread
             TunnelBus.transition(
-                ConnectionState.Connected(center.key, probeIp, System.currentTimeMillis())
+                ConnectionState.Connected(
+                    center.key, probeIp, System.currentTimeMillis(),
+                    viaAether = aetherEnabled,
+                )
             )
         }.apply { isDaemon = true }.start()
     }

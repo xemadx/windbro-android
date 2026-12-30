@@ -38,7 +38,14 @@ import org.json.JSONObject
  *    the VPN (addDisallowedApplication) and auto_detect_interface is
  *    false, exactly like the original client; do not change either,
  *    that combination is what made the tunnel connect at all;
- *  - public UDP is rejected, DNS is hijacked into fake-IP + DoH-over-proxy;
+ *  - public UDP is rejected in TCP-only mode, DNS is hijacked into
+ *    fake-IP + DoH-over-proxy. In Aether mode (beta.11) the single
+ *    outbound is SOCKS5 to the local Aether process instead of the
+ *    Windscribe http proxy, the UDP reject rule is removed (UDP rides
+ *    SOCKS5 UDP ASSOCIATE -> MASQUE CONNECT-IP -> WARP), and the final
+ *    outbound is still exactly one fixed "proxy" outbound -- there is
+ *    still no direct fallback inside sing-box; fallback to TCP-only
+ *    is a whole-config reload decided by TunnelService;
  *  - private/LAN destinations only bypass when the user explicitly enabled
  *    the LAN setting (default: they go through the tunnel like everything);
  *  - the final outbound is the proxy; there is no direct fallback. */
@@ -66,6 +73,10 @@ object SingBoxConfig {
         // always TLS on port 443.
         proxyPort: Int = 443,
         proxyTls: Boolean = true,
+        // Aether mode (beta.11): when non-null, the single outbound is
+        // SOCKS5 to the local Aether process on this port (UDP
+        // enabled via UDP ASSOCIATE) and there is no UDP reject rule.
+        aetherSocksPort: Int? = null,
     ): JSONObject {
         require(hosts.size == 1) {
             "exactly one fixed proxy host per connection is required"
@@ -75,7 +86,23 @@ object SingBoxConfig {
         }
 
         val outbounds = JSONArray()
-        hosts.forEach { host ->
+        if (aetherSocksPort != null) {
+            require(aetherSocksPort in 1..65535) { "invalid aether socks port" }
+            // Still validate the pinned Windscribe host: the bridge
+            // dials it, and a hostile hostname must never reach the
+            // config or the bridge.
+            Validation.validateProxyHostname(hosts.first().hostname)
+                ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
+            require(isIpv4(hosts.first().ipv4)) { "proxy host did not resolve to IPv4" }
+            outbounds.put(obj(
+                "type" to "socks", "tag" to "proxy",
+                "server" to "127.0.0.1", "server_port" to aetherSocksPort,
+                "version" to "5",
+                "connect_timeout" to "8s",
+                "tcp_keep_alive" to "30s",
+                "tcp_keep_alive_interval" to "10s",
+            ))
+        } else hosts.forEach { host ->
             val hostname = Validation.validateProxyHostname(host.hostname)
                 ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
             require(isIpv4(host.ipv4)) { "proxy host did not resolve to IPv4" }
@@ -110,7 +137,9 @@ object SingBoxConfig {
         rules.put(obj(
             "ip_is_private" to true, "action" to "route", "outbound" to "direct"
         ))
-        rules.put(obj("network" to "udp", "action" to "reject"))
+        if (aetherSocksPort == null) {
+            rules.put(obj("network" to "udp", "action" to "reject"))
+        }
 
         return obj(
             "log" to obj("level" to "warn", "timestamp" to true, "output" to logPath),

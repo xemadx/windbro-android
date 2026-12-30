@@ -53,6 +53,10 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     private var server: CommandServer? = null
     private var tun: ParcelFileDescriptor? = null
+    /** Running Aether chain (bridge + process) in Aether mode;
+     *  stopped on disconnect/shutdown/fallback. Disconnect always
+     *  wins: shutdown() stops it before anything else. */
+    @Volatile private var aetherChain: AetherChain? = null
     private var callback: ConnectivityManager.NetworkCallback? = null
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var probePool: java.util.concurrent.ExecutorService? = null
@@ -183,6 +187,73 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 return
             }
 
+            // Aether mode (beta.11): start bridge + Aether and verify
+            // the WARP exit through its SOCKS5 BEFORE the TUN starts,
+            // so app traffic never enters a half-ready tunnel. Any
+            // failure falls back to the exact beta.10 TCP-only config;
+            // the connection itself never breaks because of Aether.
+            var viaAether = false
+            var fallback = false
+            var exitIp = publicIp
+            var chain: AetherChain? = null
+            if (pending.aetherEnabled) {
+                if (!testMode && AetherPolicy.shouldSkip(
+                        System.currentTimeMillis(),
+                        store.aetherFailureAtMs,
+                        store.aetherFailureCenterKey,
+                        pending.centerKey,
+                    )
+                ) {
+                    fallback = true
+                    store.appendDiagnostic(
+                        "aether skipped (failure cooldown) for ${pending.centerKey}; TCP-only fallback"
+                    )
+                } else {
+                    val candidate = AetherChain(this) { store.appendDiagnostic(it) }
+                    try {
+                        val deadlineMs = if (pending.testAetherDeadlineMs > 0) {
+                            pending.testAetherDeadlineMs
+                        } else {
+                            AetherPolicy.deadlineMs(candidate.hasIdentity())
+                        }
+                        val trace = candidate.start(
+                            proxyIp = chosen.ipv4,
+                            proxyPort = if (testMode) pending.testProxyPort else 443,
+                            proxyHostname = chosen.hostname,
+                            proxyTls = !testMode,
+                            creds = pending.creds,
+                            deadlineMs = deadlineMs,
+                            isCurrent = { TunnelBus.isCurrent(gen) },
+                            socketRegistry = probeSockets,
+                        )
+                        chain = candidate
+                        aetherChain = candidate
+                        viaAether = true
+                        exitIp = trace.ip
+                        store.clearAetherFailure()
+                    } catch (e: AetherCancelled) {
+                        return
+                    } catch (e: Exception) {
+                        fallback = true
+                        if (!testMode) store.recordAetherFailure(pending.centerKey)
+                        store.appendDiagnostic(
+                            "aether failed, TCP-only fallback: " +
+                                Redact.text(e.message ?: e.javaClass.simpleName)
+                        )
+                        android.util.Log.w(
+                            "BadbanTunnel",
+                            "aether failed, TCP-only fallback: " +
+                                Redact.text(e.message ?: ""),
+                        )
+                    }
+                }
+            }
+            if (!TunnelBus.isCurrent(gen)) {
+                chain?.stop()
+                if (aetherChain === chain) aetherChain = null
+                return
+            }
+
             if (server == null) {
                 Libbox.setup(SetupOptions().also {
                     it.basePath = filesDir.path
@@ -199,16 +270,20 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 cachePath = store.cacheFile().absolutePath,
                 proxyPort = if (testMode) pending.testProxyPort else 443,
                 proxyTls = !testMode,
+                aetherSocksPort = chain?.socksPort,
             )
             server!!.startOrReloadService(config.toString(), OverrideOptions())
             if (!TunnelBus.isCurrent(gen)) {
                 // Disconnect landed while the engine was starting:
                 // it wins, the just-started engine goes straight down.
                 runCatching { server?.closeService() }
+                chain?.stop()
+                if (aetherChain === chain) aetherChain = null
                 return
             }
             store.appendDiagnostic(
-                "connected ${pending.centerKey} host=${chosen.hostname} ip=$publicIp"
+                "connected ${pending.centerKey} host=${chosen.hostname} ip=$exitIp " +
+                    "viaAether=$viaAether fallback=$fallback"
             )
             android.util.Log.i(
                 "BadbanTunnel",
@@ -216,12 +291,19 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             )
             val sinceMs = System.currentTimeMillis()
             TunnelBus.transition(
-                ConnectionState.Connected(pending.centerKey, publicIp, sinceMs)
+                ConnectionState.Connected(
+                    pending.centerKey, exitIp, sinceMs,
+                    viaAether = viaAether, fallback = fallback,
+                )
             )
             startForegroundWithNotification(pending.centerTitle)
             // No watchdog in the emulator tunnel test: it probes the
             // real proxy path, which the mock deliberately is not.
-            if (!testMode) startWatchdog(pending, chosen, publicIp, sinceMs, gen)
+            if (!testMode) {
+                startWatchdog(
+                    pending, chosen, exitIp, sinceMs, gen, viaAether, fallback
+                )
+            }
         } catch (e: Exception) {
             if (!TunnelBus.isCurrent(gen)) return
             store.appendDiagnostic("connect failed: ${e.javaClass.simpleName} ${e.message}")
@@ -374,6 +456,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         initialIp: String,
         sinceMs: Long,
         gen: Long,
+        initialViaAether: Boolean,
+        initialFallback: Boolean,
     ) {
         val auth = android.util.Base64.encodeToString(
             "${pending.creds.username}:${pending.creds.password}"
@@ -383,47 +467,81 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         Thread {
             val store = Store(this)
             var currentIp = initialIp
+            var viaAether = initialViaAether
+            var fallback = initialFallback
             var failures = 0
             while (TunnelBus.isCurrent(gen)) {
                 if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
                 if (!TunnelBus.isCurrent(gen)) break
                 if (TunnelBus.state.value !is ConnectionState.Connected) break
-                var probe = probeOne(host, auth)
-                if (probe.publicIp == null) {
+                var probeIp = probeCurrentIp(viaAether, host, auth)
+                if (probeIp == null) {
                     failures++
                     if (WatchdogPolicy.decide(null, currentIp, failures) ==
                         WatchdogPolicy.Action.CONFIRM_FAILURE
                     ) {
                         if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
                         if (!TunnelBus.isCurrent(gen)) break
-                        probe = probeOne(host, auth)
-                        if (probe.publicIp == null) failures++
+                        probeIp = probeCurrentIp(viaAether, host, auth)
+                        if (probeIp == null) failures++
                     }
                 } else {
                     failures = 0
                 }
-                when (WatchdogPolicy.decide(probe.publicIp, currentIp, failures)) {
+                when (WatchdogPolicy.decide(probeIp, currentIp, failures)) {
                     WatchdogPolicy.Action.HEALTHY -> Unit
                     WatchdogPolicy.Action.UPDATE_IP -> {
-                        val newIp = probe.publicIp!!
+                        val newIp = probeIp!!
                         store.appendDiagnostic(
                             "watchdog: exit IP changed $currentIp -> $newIp " +
-                                "via pinned host ${host.hostname}"
+                                "via pinned host ${host.hostname} viaAether=$viaAether"
                         )
                         currentIp = newIp
                         TunnelBus.transition(
-                            ConnectionState.Connected(pending.centerKey, newIp, sinceMs)
+                            ConnectionState.Connected(
+                                pending.centerKey, newIp, sinceMs,
+                                viaAether = viaAether, fallback = fallback,
+                            )
                         )
                     }
                     WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
                     WatchdogPolicy.Action.RECONNECT -> {
-                        val recoveredIp = reconnectSameHost(pending, host, auth, gen)
+                        // In Aether mode, first try the live fallback:
+                        // if the Windscribe leg itself is still alive,
+                        // reload sing-box TCP-only and keep the tunnel
+                        // up instead of dropping everything.
+                        val fallbackIp = if (viaAether) {
+                            fallbackToTcp(pending, host, auth, gen)
+                        } else {
+                            null
+                        }
                         if (!TunnelBus.isCurrent(gen)) break
-                        if (recoveredIp == null) break // Failed already reported
-                        currentIp = recoveredIp
+                        if (fallbackIp != null) {
+                            viaAether = false
+                            fallback = true
+                            currentIp = fallbackIp
+                            failures = 0
+                            store.recordAetherFailure(pending.centerKey)
+                            TunnelBus.transition(
+                                ConnectionState.Connected(
+                                    pending.centerKey, fallbackIp, sinceMs,
+                                    viaAether = false, fallback = true,
+                                )
+                            )
+                            continue
+                        }
+                        val recovered = reconnectSameHost(pending, host, auth, gen)
+                        if (!TunnelBus.isCurrent(gen)) break
+                        if (recovered == null) break // Failed already reported
+                        currentIp = recovered.first
+                        viaAether = recovered.second
+                        fallback = recovered.third
                         failures = 0
                         TunnelBus.transition(
-                            ConnectionState.Connected(pending.centerKey, recoveredIp, sinceMs)
+                            ConnectionState.Connected(
+                                pending.centerKey, recovered.first, sinceMs,
+                                viaAether = viaAether, fallback = fallback,
+                            )
                         )
                     }
                 }
@@ -431,14 +549,67 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         }.apply { isDaemon = true; name = "badban-watchdog" }.start()
     }
 
-    /** Reconnects to the same pinned host only. Returns the (possibly
-     *  same) exit IP, or null after reporting Failed. */
-    private fun reconnectSameHost(
+    /** Watchdog probe for the current mode: through Aether's SOCKS5
+     *  (WARP trace) in Aether mode, else the pinned-host CONNECT
+     *  probe. Null means the current exit path did not answer. */
+    private fun probeCurrentIp(
+        viaAether: Boolean,
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+    ): String? {
+        if (!viaAether) return probeOne(host, auth).publicIp
+        val chain = aetherChain ?: return null
+        if (!chain.isAlive()) return null
+        return runCatching {
+            val trace = SocksProbe.warpTrace(chain.socksPort, 10_000, probeSockets)
+            if (trace.warpOn) trace.ip else null
+        }.getOrNull()
+    }
+
+    /** Live Aether -> TCP-only fallback without dropping the TUN:
+     *  probe the Windscribe leg, reload sing-box with the http
+     *  outbound config, stop the Aether chain. Returns the
+     *  Windscribe exit IP, or null when the leg itself is dead (the
+     *  caller then does the full same-host reconnect). */
+    private fun fallbackToTcp(
         pending: PendingConfig.Config,
         host: SingBoxConfig.ResolvedHost,
         auth: String,
         gen: Long,
     ): String? {
+        val store = Store(this)
+        val ip = probeOne(host, auth).publicIp ?: return null
+        if (!TunnelBus.isCurrent(gen)) return null
+        val reloaded = runCatching {
+            val config = SingBoxConfig.build(
+                hosts = listOf(host),
+                creds = pending.creds,
+                allowLan = pending.allowLan,
+                logPath = store.engineLogFile().absolutePath,
+                cachePath = store.cacheFile().absolutePath,
+            )
+            server!!.startOrReloadService(config.toString(), OverrideOptions())
+        }.isSuccess
+        if (!reloaded) return null
+        runCatching { aetherChain?.stop() }
+        aetherChain = null
+        store.appendDiagnostic(
+            "watchdog: aether path dead, live fallback to TCP-only ip=$ip"
+        )
+        android.util.Log.w("BadbanTunnel", "aether dead, live TCP-only fallback")
+        return ip
+    }
+
+    /** Reconnects to the same pinned host only. Returns
+     *  (exitIp, viaAether, fallback), or null after reporting
+     *  Failed. Aether is retried first when enabled; its failure
+     *  still falls back to TCP-only. */
+    private fun reconnectSameHost(
+        pending: PendingConfig.Config,
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        gen: Long,
+    ): Triple<String, Boolean, Boolean>? {
         val store = Store(this)
         for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
             if (!TunnelBus.isCurrent(gen)) return null
@@ -447,9 +618,49 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 "watchdog: tunnel dead, reconnect attempt $attempt to pinned ${host.hostname}"
             )
             runCatching { server?.closeService() }
+            runCatching { aetherChain?.stop() }
+            aetherChain = null
             if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
             val probe = probeOne(host, auth)
-            val ip = probe.publicIp ?: continue
+            val windscribeIp = probe.publicIp ?: continue
+            var exitIp = windscribeIp
+            var viaAether = false
+            var fallback = false
+            var chain: AetherChain? = null
+            if (pending.aetherEnabled) {
+                val candidate = AetherChain(this) { store.appendDiagnostic(it) }
+                try {
+                    val trace = candidate.start(
+                        proxyIp = host.ipv4,
+                        proxyPort = 443,
+                        proxyHostname = host.hostname,
+                        proxyTls = true,
+                        creds = pending.creds,
+                        deadlineMs = AetherPolicy.deadlineMs(candidate.hasIdentity()),
+                        isCurrent = { TunnelBus.isCurrent(gen) },
+                        socketRegistry = probeSockets,
+                    )
+                    chain = candidate
+                    aetherChain = candidate
+                    viaAether = true
+                    exitIp = trace.ip
+                    store.clearAetherFailure()
+                } catch (e: AetherCancelled) {
+                    return null
+                } catch (e: Exception) {
+                    fallback = true
+                    store.recordAetherFailure(pending.centerKey)
+                    store.appendDiagnostic(
+                        "watchdog: aether failed on reconnect, TCP-only fallback: " +
+                            Redact.text(e.message ?: e.javaClass.simpleName)
+                    )
+                }
+            }
+            if (!TunnelBus.isCurrent(gen)) {
+                chain?.stop()
+                if (aetherChain === chain) aetherChain = null
+                return null
+            }
             val started = runCatching {
                 if (server == null) {
                     server = Libbox.newCommandServer(this, this).also { it.start() }
@@ -460,20 +671,26 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     allowLan = pending.allowLan,
                     logPath = store.engineLogFile().absolutePath,
                     cachePath = store.cacheFile().absolutePath,
+                    aetherSocksPort = chain?.socksPort,
                 )
                 server!!.startOrReloadService(config.toString(), OverrideOptions())
                 if (!TunnelBus.isCurrent(gen)) {
                     // Disconnect won during reconnect: engine down.
                     runCatching { server?.closeService() }
+                    chain?.stop()
+                    if (aetherChain === chain) aetherChain = null
                     error("cancelled")
                 }
             }.isSuccess
             if (started) {
                 store.appendDiagnostic(
-                    "watchdog: reconnected to ${host.hostname} ip=$ip attempt=$attempt"
+                    "watchdog: reconnected to ${host.hostname} ip=$exitIp " +
+                        "viaAether=$viaAether fallback=$fallback attempt=$attempt"
                 )
-                return ip
+                return Triple(exitIp, viaAether, fallback)
             }
+            chain?.stop()
+            if (aetherChain === chain) aetherChain = null
         }
         if (TunnelBus.isCurrent(gen)) {
             store.appendDiagnostic("watchdog: reconnect failed after " +
@@ -501,6 +718,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
      *  shutting down. */
     private fun shutdown(toDisconnected: Boolean) {
         closeProbeSockets()
+        runCatching { aetherChain?.stop() }
+        aetherChain = null
         runCatching { server?.closeService() }
         runCatching { server?.close() }
         server = null
@@ -772,6 +991,7 @@ object PendingConfig {
         val hostnames: List<String>,
         val creds: ProxyCreds,
         val allowLan: Boolean,
+        val aetherEnabled: Boolean = false,
         // Emulator tunnel-test only (debug builds, set by the debug
         // source set's receiver; no production caller sets these and
         // TunnelService ignores them unless BuildConfig.DEBUG):
@@ -779,6 +999,7 @@ object PendingConfig {
         // of resolving/probing a real Windscribe host.
         val testProxyIp: String? = null,
         val testProxyPort: Int = 0,
+        val testAetherDeadlineMs: Long = 0,
     )
 
     @Volatile private var pending: Config? = null
@@ -789,7 +1010,9 @@ object PendingConfig {
 }
 
 class RealTunnelController(private val context: Context) : TunnelController {
-    override fun connect(center: DataCenter, creds: ProxyCreds, allowLan: Boolean) {
+    override fun connect(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean, aetherEnabled: Boolean,
+    ) {
         PendingConfig.put(
             PendingConfig.Config(
                 centerKey = center.key,
@@ -797,6 +1020,7 @@ class RealTunnelController(private val context: Context) : TunnelController {
                 hostnames = center.hosts.map { it.hostname },
                 creds = creds,
                 allowLan = allowLan,
+                aetherEnabled = aetherEnabled,
             )
         )
         val intent = Intent(context, TunnelService::class.java)

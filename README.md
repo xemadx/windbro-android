@@ -15,7 +15,7 @@ font, real country flags.
 
 ## Version
 
-- App: **2.0.0-beta.10** (versionCode 20010), branch `compose-redesign`
+- App: **2.0.0-beta.11** (versionCode 20011), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -26,6 +26,44 @@ font, real country flags.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.11 — Aether / MASQUE mode (UDP)
+
+- Chain: sing-box TUN -> Aether local SOCKS5 (UDP ASSOCIATE) ->
+  MASQUE CONNECT-IP over HTTP/2 -> in-app CONNECT bridge (plain
+  CONNECT in, TLS + CONNECT + Proxy-Authorization out) -> Windscribe
+  HTTPS proxy (443) -> Cloudflare WARP -> internet **with UDP**
+  (Telegram calls, games). `--noize off` on the Windscribe-carried
+  path (the outer leg already looks like HTTPS; noize fragmentation
+  broke the TLS handshake through a CONNECT relay in the prototype).
+- Aether is the **unmodified official binary**
+  (CluvexStudio/Aether v2.5.0, **AGPL-3.0**), run as a separate
+  process from the native library dir (`libaether.so`); no Aether
+  code is linked into Badban. CI downloads the arm64 + x86_64
+  Android release tarballs with pinned SHA-256 (tarball and binary)
+  via `tools/fetch_aether.sh`; the binaries are not committed.
+  License: `LICENSES/aether-LICENSE.txt`; source:
+  https://github.com/CluvexStudio/Aether (also linked in Settings).
+- **On by default**, toggle in Settings. The exit IP becomes the
+  WARP exit (shown in the UI as such, with UDP-active state); the
+  selected Windscribe location still decides the first leg. First
+  connect also provisions a free WARP identity through the proxy,
+  so it can take longer (bounded deadline: 70s first run, 40s
+  later); the TUN only starts after the WARP exit is verified
+  through Aether's SOCKS5 (`warp=on` trace).
+- **Automatic fallback**: any Aether/WARP failure — at connect time
+  or mid-session (watchdog probes the SOCKS5/WARP path) — falls
+  back to the exact beta.10 TCP-only tunnel, live where possible,
+  and the UI says so. A 1-hour per-server failure cooldown (cleared
+  by toggling the setting or picking another server) keeps later
+  connects from paying the Aether deadline again. Turning the
+  toggle off restores exact beta.10 behaviour.
+- CI emulator proof (mock Windscribe proxy relaying to real
+  Cloudflare): other-app TCP exits via WARP (`warp=on`), raw UDP
+  DNS replies arrive through the TUN, TCP-only regression still
+  passes, and with the WARP leg blocked the fallback carries real
+  other-app TCP. The real Windscribe leg (CONNECT to Cloudflare
+  gateways, long-lived HTTP/2) is only proven on-device.
 
 ## beta.8 (mirroring Windows beta.8)
 
@@ -110,7 +148,8 @@ font, real country flags.
   sensitive than a UDP-based VPN protocol — that ceiling is the
   proxy protocol's, not the config's.
 - No local proxy inbound, no process/package bypass rules, public UDP
-  rejected, DNS hijacked to fake-IP + DoH-over-proxy, IPv6 routed.
+  rejected in TCP-only mode (carried via Aether/WARP in Aether mode),
+  DNS hijacked to fake-IP + DoH-over-proxy, IPv6 routed.
   Private/LAN destinations go direct, exactly like the original.
 - Session hash only, AES-GCM with an Android Keystore key. Password and
   2FA are never stored or logged. Logs/diagnostics are redacted.
