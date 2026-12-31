@@ -34,6 +34,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -93,6 +94,7 @@ fun ProtocolSelector(
     state: UiState,
     connection: ConnectionState,
     onProtocol: (AetherProtocol) -> Unit,
+    onWgStrong: (Boolean) -> Unit = {},
 ) {
     val strings = state.strings
     val locked = connection !is ConnectionState.Disconnected &&
@@ -259,6 +261,64 @@ fun ProtocolSelector(
                         .semantics { contentDescription = "protocol locked hint" },
                 )
             }
+            if (state.aetherProtocol == AetherProtocol.WIREGUARD) {
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color(0xFF0D9488).copy(alpha = 0.16f),
+                                    Color(0xFF0284C7).copy(alpha = 0.16f),
+                                )
+                            )
+                        )
+                        .border(
+                            width = 1.2.dp,
+                            brush = Brush.horizontalGradient(ProtocolGradient),
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .testTag("wg_strong_card")
+                        .semantics { contentDescription = "strong wireguard card" },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            strings.wgStrongTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            strings.wgStrongDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Switch(
+                        checked = state.wgStrong,
+                        onCheckedChange = if (locked) null else onWgStrong,
+                        enabled = !locked,
+                        modifier = Modifier.testTag("wg_strong_switch")
+                            .semantics {
+                                contentDescription = "strong wireguard switch"
+                                stateDescription =
+                                    if (state.wgStrong) "on" else "off"
+                            },
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(
+                strings.autoScanHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("auto_scan_hint")
+                    .semantics { contentDescription = "auto scan hint" },
+            )
             val saved = state.savedEndpoint
             if (saved != null && state.savedEndpointProtocol == state.aetherProtocol) {
                 Spacer(Modifier.height(12.dp))

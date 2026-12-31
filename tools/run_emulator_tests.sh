@@ -46,8 +46,8 @@ adb shell appops get app.windbro ACTIVATE_VPN || true
 gradle :app:connectedDebugAndroidTest --stacktrace
 TEST_STATUS=$?
 adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"
-for f in $(adb shell ls /sdcard/Download/protocol-*.txt 2>/dev/null); do adb pull "$f" screenshots/ || true; done
-cat screenshots/protocol-*.txt || echo "no protocol results pulled"
+for f in $(adb shell ls /sdcard/Download/protocol-*.txt /sdcard/Download/wg-strong.txt /sdcard/Download/smart-engine.txt /sdcard/Download/auto-scan.txt 2>/dev/null); do adb pull "$f" screenshots/ || true; done
+cat screenshots/protocol-*.txt screenshots/wg-strong.txt screenshots/smart-engine.txt screenshots/auto-scan.txt || echo "no protocol results pulled"
 adb logcat -d > logcat.txt || true
 ls -lh screenshots/ || true
 if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then
@@ -66,18 +66,18 @@ export KEYSTORE_PATH=/tmp/badban.p12
 export KEYSTORE_PASSWORD="${BADBAN_KEYSTORE_PASSWORD:-}"
 gradle :app:assembleRelease --stacktrace || exit 1
 APK=app/build/outputs/apk/release/app-x86_64-release.apk
-# Upgrade over the real previous release (beta.13) with the same
-# fixed signing key: install beta.13 first, then upgrade in place.
+# Upgrade over the real previous release (beta.14) with the same
+# fixed signing key: install beta.14 first, then upgrade in place.
 adb uninstall app.windbro || true
-curl -fL --retry 3 -o /tmp/badban-beta13.apk \
-  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.13/Badban-2.0.0-beta.13-x86_64.apk \
-  || { echo "beta.13 download failed"; exit 1; }
-adb install /tmp/badban-beta13.apk || { echo "beta.13 INSTALL FAILED"; exit 1; }
+curl -fL --retry 3 -o /tmp/badban-beta14.apk \
+  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.14/Badban-2.0.0-beta.14-x86_64.apk \
+  || { echo "beta.14 download failed"; exit 1; }
+adb install /tmp/badban-beta14.apk || { echo "beta.14 INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-adb install -r "$APK" || { echo "UPGRADE OVER beta.13 FAILED"; exit 1; }
+adb install -r "$APK" || { echo "UPGRADE OVER beta.14 FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
 adb shell dumpsys package app.windbro | grep -m1 versionName
-echo "signed release APK upgrade over beta.13 OK"
+echo "signed release APK upgrade over beta.14 OK"
 adb uninstall app.windbro || true
 adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode

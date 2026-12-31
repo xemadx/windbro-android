@@ -297,6 +297,15 @@ class TestTunnelReceiver : BroadcastReceiver() {
                         ),
                         aetherEndpoint = intent.getStringExtra(EXTRA_ENDPOINT)
                             ?.takeIf { AetherPolicy.isValidEndpoint(it) },
+                        wgStrong = intent.getBooleanExtra(EXTRA_WG_STRONG, true),
+                        wgEndpoints = intent.getStringExtra(EXTRA_WG_ENDPOINTS)
+                            ?.split(",")
+                            ?.map { it.trim() }
+                            ?.filter { AetherPolicy.isValidEndpoint(it) }
+                            ?: emptyList(),
+                        testWgAttempts = parseTestAttempts(
+                            intent.getStringExtra(EXTRA_ATTEMPTS)
+                        ),
                     )
                 )
                 context.startForegroundService(
@@ -326,5 +335,37 @@ class TestTunnelReceiver : BroadcastReceiver() {
         const val EXTRA_AETHER_DEADLINE_MS = "aether_deadline_ms"
         const val EXTRA_PROTOCOL = "protocol"
         const val EXTRA_ENDPOINT = "endpoint"
+        const val EXTRA_WG_STRONG = "wg_strong"
+        const val EXTRA_WG_ENDPOINTS = "wg_endpoints"
+        const val EXTRA_ATTEMPTS = "attempts"
+
+        /** Debug-only explicit smart-engine chain for emulator
+         *  tests: attempts separated by ';', fields by '|':
+         *  endpoint|noize|fragment|opener|fragmentSize|fragmentDelay
+         *  ('-' or empty = unset). Lets a test force e.g. a broken
+         *  first endpoint to prove rotation, or a single
+         *  gfw+fragment combo to prove that booster connects. */
+        fun parseTestAttempts(raw: String?): List<WgStrongAttempt>? {
+            if (raw.isNullOrBlank()) return null
+            val attempts = raw.split(";").mapNotNull { spec ->
+                val f = spec.split("|")
+                if (f.size != 6) return@mapNotNull null
+                fun field(i: Int): String? =
+                    f[i].trim().takeIf { it.isNotEmpty() && it != "-" }
+                val endpoint = field(0)
+                if (endpoint != null &&
+                    !AetherPolicy.isValidEndpoint(endpoint)
+                ) return@mapNotNull null
+                WgStrongAttempt(
+                    endpoint = endpoint,
+                    noize = field(1),
+                    fragment = field(2) == "1",
+                    opener = field(3),
+                    fragmentSize = field(4),
+                    fragmentDelay = field(5),
+                )
+            }
+            return attempts.takeIf { it.isNotEmpty() }
+        }
     }
 }

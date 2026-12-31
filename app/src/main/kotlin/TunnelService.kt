@@ -357,26 +357,19 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         )
         val protocol = pending.aetherProtocol
         val endpoint = pending.aetherEndpoint
-        val candidate = AetherChain(this) { store.appendDiagnostic(it) }
+        val strongWg = protocol == AetherProtocol.WIREGUARD && pending.wgStrong
+        val candidate: AetherChain
         val trace: WarpTrace
         try {
-            val deadlineMs = if (pending.testAetherDeadlineMs > 0) {
-                pending.testAetherDeadlineMs
-            } else {
-                AetherPolicy.protocolDeadlineMs(candidate.hasIdentity(), protocol)
-            }
-            trace = candidate.startProtocol(
-                protocol = protocol,
-                endpoint = endpoint,
-                deadlineMs = deadlineMs,
-                isCurrent = { TunnelBus.isCurrent(gen) },
-                socketRegistry = probeSockets,
-            )
+            val startedChain = startAetherChain(pending, gen, store)
+            candidate = startedChain.first
+            trace = startedChain.second
         } catch (e: AetherCancelled) {
             return
         } catch (e: Exception) {
             store.appendDiagnostic(
-                "aether protocol=${protocol.key} endpoint=${endpoint ?: "scan"} failed: " +
+                "aether protocol=${protocol.key} endpoint=${endpoint ?: "scan"} " +
+                    "strongWg=$strongWg failed: " +
                     Redact.text(e.message ?: e.javaClass.simpleName)
             )
             android.util.Log.w(
@@ -390,14 +383,38 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 TunnelBus.force(
                     ConnectionState.Failed(
                         pending.centerKey,
-                        if (store.language == "en") {
-                            "Aether could not connect with ${protocolLabel(protocol, "en")}. " +
-                                "Try another protocol, scan for an endpoint in Settings, " +
-                                "or use the Windscribe tab."
-                        } else {
-                            "Aether با پروتکل ${protocolLabel(protocol, "fa")} وصل نشد. " +
-                                "یک پروتکل دیگر را امتحان کن، در تنظیمات اندپوینت اسکن کن، " +
-                                "یا از تب Windscribe استفاده کن."
+                        when {
+                            strongWg && store.language == "en" ->
+                                "Strong WireGuard could not connect after all " +
+                                    "attempts (gfw/aggressive obfuscation, endpoint " +
+                                    "rotation and alternative ports). This network " +
+                                    "probably blocks WireGuard UDP; try MASQUE " +
+                                    "HTTP/2 instead, or scan again in Settings."
+                            strongWg ->
+                                "وایرگارد قوی با همه تلاش‌ها وصل نشد (مبهم‌سازی " +
+                                    "gfw و aggressive، چرخش اندپوینت‌های اسکن‌شده و " +
+                                    "پورت‌های جایگزین). احتمالاً این شبکه UDP " +
+                                    "وایرگارد را می‌بندد؛ MASQUE HTTP/2 را امتحان کن " +
+                                    "یا در تنظیمات دوباره اسکن کن."
+                            store.language == "en" ->
+                                "Aether could not connect with " +
+                                    "${protocolLabel(protocol, "en")} even after " +
+                                    "the smart engine tested its obfuscation " +
+                                    "combinations. " +
+                                    if (protocol == AetherProtocol.MASQUE_H2) {
+                                        "Check the network, or use the Windscribe tab."
+                                    } else {
+                                        "Try MASQUE HTTP/2, or use the Windscribe tab."
+                                    }
+                            else ->
+                                "Aether با پروتکل ${protocolLabel(protocol, "fa")} " +
+                                    "حتی بعد از تست ترکیب‌های مبهم‌سازی هوشمند " +
+                                    "وصل نشد. " +
+                                    if (protocol == AetherProtocol.MASQUE_H2) {
+                                        "شبکه را چک کن یا از تب Windscribe استفاده کن."
+                                    } else {
+                                        "MASQUE HTTP/2 را امتحان کن یا از تب Windscribe استفاده کن."
+                                    }
                         },
                         TunnelMode.AETHER_ONLY,
                     )
@@ -452,6 +469,332 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
             pending.testProxyPort > 0
         if (!testMode) startWatchdogAetherOnly(pending, trace.ip, sinceMs, gen)
+    }
+
+    /**
+     * beta.15 auto-scan: when the user has NOT saved a manual
+     * endpoint for this protocol, connecting first scans the
+     * network (turbo, real handshakes) and connects to the best
+     * endpoint found. A manual endpoint always has priority and
+     * no auto-scan runs; clearing it returns to automatic. The
+     * auto-found endpoint is used for this connect only -- it is
+     * never saved as "manual", so the next connect scans again.
+     * Scan failure/empty is not fatal: the connect proceeds and
+     * the core picks/scans by itself. Disconnect always wins.
+     */
+    private fun autoScanIfNeeded(
+        pending: PendingConfig.Config,
+        gen: Long,
+        store: Store,
+    ) {
+        val protocol = pending.aetherProtocol
+        val fa = store.language != "en"
+        if (pending.testWgAttempts != null) return
+        if (!AetherPolicy.shouldAutoScan(pending.aetherEndpoint)) {
+            val label = if (fa) {
+                "اندپوینت دستی ${pending.aetherEndpoint} اولویت دارد؛ اسکن خودکار انجام نمی‌شود"
+            } else {
+                "manual endpoint ${pending.aetherEndpoint} has priority; no auto-scan"
+            }
+            store.appendDiagnostic("auto-scan skipped: $label")
+            android.util.Log.i("BadbanTunnel", "auto-scan skipped: $label")
+            return
+        }
+        val startLabel = if (fa) {
+            "اسکن خودکار بهترین اندپوینت برای ${protocolLabel(protocol, "fa")}…"
+        } else {
+            "Auto-scanning for the best ${protocolLabel(protocol, "en")} endpoint…"
+        }
+        store.appendDiagnostic("auto-scan start protocol=${protocol.key} $startLabel")
+        android.util.Log.i("BadbanTunnel", "auto-scan start protocol=${protocol.key}")
+        updateProbingDetail(pending, gen, startLabel)
+        val scanner = EndpointScanner(
+            context = this,
+            onLog = { store.appendDiagnostic("auto-scan $it") },
+            onResult = { result ->
+                if (result.best) {
+                    val label = if (fa) {
+                        "اسکن خودکار: بهترین اندپوینت تا حالا ${result.endpoint}"
+                    } else {
+                        "Auto-scan: best endpoint so far ${result.endpoint}"
+                    }
+                    updateProbingDetail(pending, gen, label)
+                }
+            },
+        )
+        // Disconnect during the scan cancels the scanner process.
+        val canceller = Thread {
+            while (TunnelBus.isCurrent(gen)) {
+                Thread.sleep(200)
+            }
+            scanner.cancel()
+        }.apply { isDaemon = true; name = "badban-autoscan-cancel" }
+        canceller.start()
+        val results = try {
+            scanner.scan(
+                protocol, AetherScanMode.TURBO,
+                timeoutMs = AetherPolicy.AUTO_SCAN_TIMEOUT_MS,
+            )
+        } catch (e: AetherCancelled) {
+            throw e
+        } catch (e: Exception) {
+            store.appendDiagnostic(
+                "auto-scan failed protocol=${protocol.key}: " +
+                    Redact.text(e.message ?: e.javaClass.simpleName) +
+                    "; connecting without a pinned endpoint"
+            )
+            emptyList()
+        } finally {
+            canceller.interrupt()
+        }
+        if (!TunnelBus.isCurrent(gen)) throw AetherCancelled()
+        val best = results.firstOrNull { it.best } ?: results.firstOrNull()
+        if (best == null) {
+            val label = if (fa) {
+                "اسکن خودکار اندپوینتی پیدا نکرد؛ اتصال با انتخاب خود هسته ادامه پیدا می‌کند"
+            } else {
+                "Auto-scan found no endpoint; connecting with the core's own pick"
+            }
+            store.appendDiagnostic("auto-scan empty protocol=${protocol.key} $label")
+            android.util.Log.w("BadbanTunnel", "auto-scan empty protocol=${protocol.key}")
+            updateProbingDetail(pending, gen, label)
+            return
+        }
+        pending.aetherEndpoint = best.endpoint
+        pending.wgEndpoints = results.map { it.endpoint }
+        if (pending.testProxyIp == null) {
+            store.saveScanEndpoints(protocol, pending.wgEndpoints)
+        }
+        val label = if (fa) {
+            "اسکن خودکار: بهترین اندپوینت ${best.endpoint} " +
+                "(${best.rttMs.toInt()}ms) از ${results.size} نتیجه؛ وصل می‌شوم…"
+        } else {
+            "Auto-scan: best endpoint ${best.endpoint} " +
+                "(${best.rttMs.toInt()}ms) of ${results.size}; connecting…"
+        }
+        store.appendDiagnostic("auto-scan done protocol=${protocol.key} $label")
+        android.util.Log.i("BadbanTunnel", "auto-scan done protocol=${protocol.key} $label")
+        updateProbingDetail(pending, gen, label)
+    }
+
+    private fun updateProbingDetail(
+        pending: PendingConfig.Config, gen: Long, label: String,
+    ) {
+        if (!TunnelBus.isCurrent(gen)) return
+        if (TunnelBus.state.value is ConnectionState.Probing) {
+            TunnelBus.transition(
+                ConnectionState.Probing(
+                    pending.centerKey, TunnelMode.AETHER_ONLY, label,
+                )
+            )
+        }
+    }
+
+    /** Smart-engine winner slot for this network + protocol.
+     *  Transport + DNS servers identify the network without any
+     *  SSID/location permission; a different network gets its own
+     *  winner, the same network reconnects fast. */
+    private fun smartWinnerKey(protocol: AetherProtocol): String {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val network = cm?.activeNetwork
+        val caps = network?.let { cm.getNetworkCapabilities(it) }
+        val transport = when {
+            caps == null -> "none"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "cell"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "eth"
+            else -> "other"
+        }
+        val dns = network?.let { cm.getLinkProperties(it) }
+            ?.dnsServers?.joinToString(",") { it.hostAddress ?: "" }
+            ?: ""
+        return "${protocol.key}|$transport|${dns.hashCode()}"
+    }
+
+    /**
+     * Starts the Aether chain for the selected protocol with the
+     * beta.15 smart engine: it tests obfuscation combinations
+     * itself (noize profiles x fragment size/delay on HTTP/2
+     * carriers, opener kinds on HTTP/3, strong-WireGuard endpoint
+     * rotation + alternative ports), in intelligent order, and
+     * connects with the first combination that really works --
+     * verified by a real WARP trace through the SOCKS5. The
+     * winning combo is saved for this network+protocol and tried
+     * first next time; if it fails, the ladder re-searches and
+     * the new winner replaces it. The user configures nothing.
+     * Manual disconnect always wins; no silent protocol switch.
+     */
+    private fun startAetherChain(
+        pending: PendingConfig.Config,
+        gen: Long,
+        store: Store,
+        maxAttempts: Int = Int.MAX_VALUE,
+        allowAutoScan: Boolean = true,
+    ): Pair<AetherChain, WarpTrace> {
+        val protocol = pending.aetherProtocol
+        val strongWg = protocol == AetherProtocol.WIREGUARD && pending.wgStrong
+        val manualEndpoint = pending.aetherEndpoint
+        if (allowAutoScan) autoScanIfNeeded(pending, gen, store)
+        val ladder = when {
+            pending.testWgAttempts != null -> pending.testWgAttempts!!
+            strongWg -> AetherPolicy.buildWgStrongAttempts(
+                pending.wgEndpoints.ifEmpty {
+                    listOfNotNull(pending.aetherEndpoint)
+                }
+            )
+            else -> AetherPolicy.buildSmartAttempts(
+                protocol, pending.aetherEndpoint,
+            )
+        }
+        val winnerKey = smartWinnerKey(protocol)
+        val winner = if (pending.testWgAttempts != null) {
+            null
+        } else {
+            store.smartWinner(winnerKey)
+        }
+        val attempts = AetherPolicy.orderAttemptsWithWinner(
+            ladder = ladder,
+            winner = winner,
+            currentEndpoint = pending.aetherEndpoint,
+            manualEndpoint = manualEndpoint,
+            protocol = protocol,
+        ).take(maxAttempts.coerceAtLeast(1))
+        val fa = store.language != "en"
+        val engineName = when {
+            strongWg && fa -> "وایرگارد قوی"
+            strongWg -> "Strong WireGuard"
+            fa -> "مبهم‌سازی هوشمند"
+            else -> "Smart obfuscation"
+        }
+        store.appendDiagnostic(
+            "smart-engine start protocol=${protocol.key} strongWg=$strongWg " +
+                "attempts=${attempts.size} winner=${winner?.comboLabel() ?: "none"} " +
+                "manual=${manualEndpoint ?: "none"} " +
+                "endpoint=${pending.aetherEndpoint ?: "scan"} " +
+                "ladder=${attempts.joinToString { it.comboLabel() }}"
+        )
+        android.util.Log.i(
+            "BadbanTunnel",
+            "smart-engine protocol=${protocol.key} attempts=${attempts.size} " +
+                "winner=${winner?.comboLabel() ?: "none"}",
+        )
+        var lastError: Exception? = null
+        attempts.forEachIndexed { index, attempt ->
+            if (!TunnelBus.isCurrent(gen)) throw AetherCancelled()
+            val isWinnerAttempt = winner != null && index == 0
+            val label = if (fa) {
+                "$engineName: تلاش ${index + 1} از ${attempts.size} — " +
+                    "اندپوینت ${attempt.endpoint ?: "اسکن خودکار"}، " +
+                    "ترکیب ${attempt.comboLabel()}" +
+                    if (isWinnerAttempt) " (برنده قبلی این شبکه)" else ""
+            } else {
+                "$engineName: attempt ${index + 1}/${attempts.size} — " +
+                    "endpoint ${attempt.endpoint ?: "auto-scan"}, " +
+                    "combo ${attempt.comboLabel()}" +
+                    if (isWinnerAttempt) " (saved winner for this network)" else ""
+            }
+            store.appendDiagnostic("smart-engine $label")
+            android.util.Log.i("BadbanTunnel", "smart-engine $label")
+            updateProbingDetail(pending, gen, label)
+            val candidate = AetherChain(this) { store.appendDiagnostic(it) }
+            try {
+                val deadlineMs = when {
+                    pending.testAetherDeadlineMs > 0 ->
+                        pending.testAetherDeadlineMs
+                    strongWg ->
+                        AetherPolicy.wgStrongAttemptDeadlineMs(
+                            candidate.hasIdentity()
+                        )
+                    attempts.size == 1 ->
+                        AetherPolicy.protocolDeadlineMs(
+                            candidate.hasIdentity(), protocol,
+                        )
+                    else ->
+                        AetherPolicy.smartAttemptDeadlineMs(
+                            protocol, candidate.hasIdentity(),
+                        )
+                }
+                val trace = candidate.startProtocol(
+                    protocol = protocol,
+                    endpoint = attempt.endpoint,
+                    deadlineMs = deadlineMs,
+                    isCurrent = { TunnelBus.isCurrent(gen) },
+                    socketRegistry = probeSockets,
+                    noize = attempt.noize,
+                    extraEnv = if (strongWg) {
+                        AetherPolicy.WG_STRONG_ENV
+                    } else {
+                        emptyMap()
+                    },
+                    fragment = attempt.fragment,
+                    opener = attempt.opener,
+                    fragmentSize = attempt.fragmentSize,
+                    fragmentDelay = attempt.fragmentDelay,
+                )
+                val okLabel = if (fa) {
+                    "$engineName وصل شد: تلاش ${index + 1}، " +
+                        "اندپوینت ${attempt.endpoint ?: "اسکن خودکار"}، " +
+                        "ترکیب ${attempt.comboLabel()}، خروجی ${trace.ip}"
+                } else {
+                    "$engineName connected: attempt ${index + 1}, " +
+                        "endpoint ${attempt.endpoint ?: "auto-scan"}, " +
+                        "combo ${attempt.comboLabel()}, exit ${trace.ip}"
+                }
+                store.appendDiagnostic("smart-engine $okLabel")
+                android.util.Log.i("BadbanTunnel", "smart-engine $okLabel")
+                // Save the winning combo for this network+protocol
+                // so the next connect is fast. Never in the
+                // emulator test harness, and never as a "manual"
+                // endpoint (auto-scan must keep running).
+                if (pending.testProxyIp == null) {
+                    store.saveSmartWinner(winnerKey, attempt)
+                    store.appendDiagnostic(
+                        "smart-engine winner saved key=$winnerKey " +
+                            "combo=${attempt.comboLabel()} " +
+                            "endpoint=${attempt.endpoint ?: "scan"}"
+                    )
+                }
+                if (attempt.endpoint != null) {
+                    pending.aetherEndpoint = attempt.endpoint
+                }
+                return candidate to trace
+            } catch (e: AetherCancelled) {
+                candidate.stop()
+                throw e
+            } catch (e: Exception) {
+                candidate.stop()
+                lastError = e
+                val failLabel = if (fa) {
+                    "تلاش ${index + 1} ناموفق بود " +
+                        "(${attempt.endpoint ?: "اسکن خودکار"}، " +
+                        "${attempt.comboLabel()})" +
+                        if (index + 1 < attempts.size) {
+                            "؛ ترکیب بعدی را تست می‌کنم…"
+                        } else ""
+                } else {
+                    "attempt ${index + 1} failed " +
+                        "(${attempt.endpoint ?: "auto-scan"}, " +
+                        "${attempt.comboLabel()})" +
+                        if (index + 1 < attempts.size) {
+                            "; testing next combo…"
+                        } else ""
+                }
+                store.appendDiagnostic(
+                    "smart-engine $failLabel: " +
+                        Redact.text(e.message ?: e.javaClass.simpleName)
+                )
+                android.util.Log.w("BadbanTunnel", "smart-engine $failLabel")
+                if (!TunnelBus.isCurrent(gen)) throw AetherCancelled()
+            }
+        }
+        // Every combo failed on this network: forget the stale
+        // winner so the next connect searches from scratch.
+        if (pending.testProxyIp == null) store.clearSmartWinner(winnerKey)
+        throw AetherException(
+            "smart engine failed protocol=${protocol.key} after " +
+                "${attempts.size} attempts: " +
+                Redact.text(lastError?.message ?: "no attempt")
+        )
     }
 
     private fun startEngineAetherOnly(
@@ -566,16 +909,13 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
             run {
                 if (!TunnelBus.isCurrent(gen)) return null
-                val candidate = AetherChain(this) { store.appendDiagnostic(it) }
-                val trace = try {
-                    candidate.startProtocol(
-                        protocol = pending.aetherProtocol,
-                        endpoint = pending.aetherEndpoint,
-                        deadlineMs = AetherPolicy.protocolDeadlineMs(
-                            candidate.hasIdentity(), pending.aetherProtocol,
-                        ),
-                        isCurrent = { TunnelBus.isCurrent(gen) },
-                        socketRegistry = probeSockets,
+                // Strong WG reconnects through a bounded slice of
+                // the same chain (first attempts), plain protocols
+                // keep the single beta.14 attempt.
+                val startedChain = try {
+                    startAetherChain(
+                        pending, gen, store,
+                        maxAttempts = 4, allowAutoScan = false,
                     )
                 } catch (e: AetherCancelled) {
                     return null
@@ -587,6 +927,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     )
                     null
                 } ?: return@run
+                val candidate = startedChain.first
+                val trace = startedChain.second
                 if (!TunnelBus.isCurrent(gen)) {
                     candidate.stop()
                     return null
@@ -1311,7 +1653,14 @@ object PendingConfig {
         // reconnects the same way even if the user changes the
         // selection while connected.
         val aetherProtocol: AetherProtocol = AetherProtocol.MASQUE_H2,
-        val aetherEndpoint: String? = null,
+        var aetherEndpoint: String? = null,
+        // beta.15 strong WireGuard snapshot: switch + saved scan
+        // list, frozen at connect time like the protocol/endpoint.
+        val wgStrong: Boolean = true,
+        var wgEndpoints: List<String> = emptyList(),
+        // Emulator test only: explicit attempt chain (debug source
+        // set receiver; production never sets it).
+        val testWgAttempts: List<WgStrongAttempt>? = null,
     )
 
     @Volatile private var pending: Config? = null
@@ -1335,6 +1684,8 @@ class RealTunnelController(private val context: Context) : TunnelController {
                 mode = TunnelMode.AETHER_ONLY,
                 aetherProtocol = protocol,
                 aetherEndpoint = store.endpointFor(protocol),
+                wgStrong = store.wgStrong,
+                wgEndpoints = store.endpointsFor(protocol),
             )
         )
         startService()

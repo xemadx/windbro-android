@@ -43,6 +43,8 @@ data class UiState(
     val savedEndpoint: String? = null,
     val savedEndpointProtocol: AetherProtocol? = null,
     val savedEndpointRttMs: Double = 0.0,
+    // beta.15: strong WireGuard switch (default on)
+    val wgStrong: Boolean = true,
 ) {
     val selected: DataCenter? get() = centers.firstOrNull { it.key == selectedKey }
     val strings: Strings get() = stringsFor(lang)
@@ -68,6 +70,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             savedEndpoint = store.savedEndpoint,
             savedEndpointProtocol = store.savedEndpointProtocol,
             savedEndpointRttMs = store.savedEndpointRttMs,
+            wgStrong = store.wgStrong,
         )
     )
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -120,6 +123,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         if (_state.value.scanning) cancelScan()
         if (!fakeMode) store.aetherProtocol = protocol
         _state.update { it.copy(aetherProtocol = protocol, scanError = null) }
+    }
+
+    /** Strong WireGuard switch (beta.15). Persisted; applies to
+     *  the next WireGuard connect, never touches a live tunnel. */
+    fun setWgStrong(enabled: Boolean) {
+        if (!fakeMode) store.wgStrong = enabled
+        _state.update { it.copy(wgStrong = enabled) }
     }
 
     fun setScanMode(mode: AetherScanMode) {
@@ -202,6 +212,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             activeScanner = scanner
             try {
                 val results = scanner.scan(protocol, mode)
+                // Save the list for strong-WG rotation; this does
+                // NOT make any endpoint "manual" -- only picking
+                // one below does, so auto-scan keeps its rule.
+                if (results.isNotEmpty()) {
+                    store.saveScanEndpoints(
+                        protocol, results.map { it.endpoint },
+                    )
+                }
                 _state.update {
                     it.copy(
                         scanning = false,
@@ -239,7 +257,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
      *  protocol pins exactly this IP. */
     fun useEndpoint(result: ScanResult) {
         val protocol = _state.value.aetherProtocol
-        if (!fakeMode) store.saveEndpoint(protocol, result.endpoint, result.rttMs)
+        if (!fakeMode) {
+            store.saveEndpoint(protocol, result.endpoint, result.rttMs)
+            // Keep the full list too, manual endpoint first, so
+            // strong WireGuard can rotate if the manual one dies.
+            val list = listOf(result.endpoint) +
+                _state.value.scanResults.map { it.endpoint }
+            store.saveScanEndpoints(protocol, list)
+        }
         _state.update {
             it.copy(
                 savedEndpoint = result.endpoint,

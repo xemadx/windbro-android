@@ -234,3 +234,188 @@ class AetherProtocolTest {
         assertTrue(merged[1].best)
     }
 }
+
+/** beta.15: strong WireGuard + auto-scan + smart obfuscation engine. */
+class SmartEngineTest {
+    @Test fun wgStrongChainOrderProfilesRotationAltPorts() {
+        val attempts = AetherPolicy.buildWgStrongAttempts(
+            listOf("188.114.96.100:955", "162.159.192.1:2408", "162.159.195.1:500")
+        )
+        // Best endpoint first with both strong profiles.
+        assertEquals(WgStrongAttempt("188.114.96.100:955", "gfw"), attempts[0])
+        assertEquals(WgStrongAttempt("188.114.96.100:955", "aggressive"), attempts[1])
+        // Then rotation through the other saved scanned endpoints.
+        assertEquals(WgStrongAttempt("162.159.192.1:2408", "gfw"), attempts[2])
+        assertEquals(WgStrongAttempt("162.159.195.1:500", "gfw"), attempts[3])
+        // Lighter profiles, then alternative ports incl. 4500.
+        assertTrue(attempts.contains(WgStrongAttempt("188.114.96.100:955", "light")))
+        assertTrue(attempts.any { it.endpoint == "188.114.96.100:4500" })
+        assertTrue(attempts.size <= AetherPolicy.WG_STRONG_MAX_ATTEMPTS)
+        assertEquals(attempts.size, attempts.distinct().size)
+        // Per-attempt deadline is much shorter than plain WG 60s.
+        assertTrue(
+            AetherPolicy.wgStrongAttemptDeadlineMs(true) <
+                AetherPolicy.protocolDeadlineMs(true, AetherProtocol.WIREGUARD)
+        )
+    }
+
+    @Test fun wgStrongChainSingleEndpointAndEmptyAndInvalid() {
+        val single = AetherPolicy.buildWgStrongAttempts(listOf("188.114.96.100:955"))
+        assertEquals("gfw", single[0].noize)
+        assertEquals("aggressive", single[1].noize)
+        assertTrue(single.any { it.endpoint == "188.114.96.100:4500" })
+        assertTrue(single.any { it.endpoint == "188.114.96.100:2408" })
+        // No saved endpoint: core scans itself, profiles escalate.
+        val empty = AetherPolicy.buildWgStrongAttempts(emptyList())
+        assertEquals(
+            listOf(WgStrongAttempt(null, "gfw"), WgStrongAttempt(null, "aggressive")),
+            empty,
+        )
+        // Invalid endpoints never reach the core.
+        val invalid = AetherPolicy.buildWgStrongAttempts(listOf("garbage", "1.2.3.4"))
+        assertEquals(empty, invalid)
+    }
+
+    @Test fun wgStrongArgsNoizeTlsVerifyNoEch() {
+        val args = AetherPolicy.buildProtocolArgs(
+            "/data/app/lib/libaether.so", 1819, "/data/files/aether/aether.toml",
+            AetherProtocol.WIREGUARD, "188.114.96.100:4500", noize = "aggressive",
+        )
+        assertTrue(args.containsAll(listOf("--wg", "--tls-verify")))
+        assertFalse(args.contains("--ech"))
+        val noize = args.indexOf("--noize")
+        assertEquals("aggressive", args[noize + 1])
+        val peer = args.indexOf("--wg-peer")
+        assertEquals("188.114.96.100:4500", args[peer + 1])
+        // Unknown profiles are dropped, never handed to the core.
+        val bad = AetherPolicy.buildProtocolArgs(
+            "/x", 1, "/y", AetherProtocol.WIREGUARD, null, noize = "bogus",
+        )
+        assertFalse(bad.contains("--noize"))
+    }
+
+    @Test fun smartLaddersPerProtocol() {
+        val ep = "162.159.192.1:443"
+        val h2 = AetherPolicy.buildSmartAttempts(AetherProtocol.MASQUE_H2, ep)
+        assertEquals(null, h2[0].noize) // proven default first
+        assertEquals("gfw", h2[1].noize)
+        assertTrue(h2.any { it.noize == "gfw" && it.fragment })
+        assertTrue(h2.any { it.fragmentSize == "4-8" && it.fragmentDelay == "5-15" })
+        assertTrue(h2.any { it.fragmentSize == "2-4" })
+        assertTrue(h2.all { it.endpoint == ep && it.opener == null })
+        val h3 = AetherPolicy.buildSmartAttempts(AetherProtocol.MASQUE_H3, ep)
+        assertEquals(null, h3[0].noize)
+        assertTrue(h3.any { it.opener == "stun" })
+        assertTrue(h3.any { it.opener == "quic-v2" })
+        assertTrue(h3.all { !it.fragment })
+        // gool/mim ride HTTP/2: same fragment ladder as h2.
+        assertEquals(
+            h2, AetherPolicy.buildSmartAttempts(AetherProtocol.GOOL, ep),
+        )
+        assertEquals(
+            h2, AetherPolicy.buildSmartAttempts(AetherProtocol.MIM, ep),
+        )
+    }
+
+    @Test fun smartArgsFragmentSizeDelayOpenerValidated() {
+        val args = AetherPolicy.buildProtocolArgs(
+            "/x", 1819, "/y", AetherProtocol.MASQUE_H2, "162.159.192.1:443",
+            noize = "gfw", fragment = true,
+            fragmentSize = "4-8", fragmentDelay = "5-15",
+        )
+        assertTrue(args.containsAll(listOf("--fragment", "--fragment-size", "4-8")))
+        assertTrue(args.containsAll(listOf("--fragment-delay", "5-15")))
+        assertFalse(args.contains("--ech"))
+        val h3 = AetherPolicy.buildProtocolArgs(
+            "/x", 1819, "/y", AetherProtocol.MASQUE_H3, null,
+            noize = "gfw", opener = "stun",
+        )
+        val opener = h3.indexOf("--opener")
+        assertEquals("stun", h3[opener + 1])
+        // Garbage fragment ranges / openers are dropped.
+        val bad = AetherPolicy.buildProtocolArgs(
+            "/x", 1819, "/y", AetherProtocol.MASQUE_H2, null,
+            fragment = true, fragmentSize = "9999", fragmentDelay = "a-b",
+            opener = "bogus",
+        )
+        assertFalse(bad.contains("--fragment-size"))
+        assertFalse(bad.contains("--fragment-delay"))
+        assertFalse(bad.contains("--opener"))
+        assertTrue(AetherPolicy.isValidFragmentRange("8-16"))
+        assertFalse(AetherPolicy.isValidFragmentRange("16-8"))
+        assertFalse(AetherPolicy.isValidFragmentRange(null))
+    }
+
+    @Test fun autoScanRuleManualPriorityClearReturnsAuto() {
+        // No manual endpoint -> auto-scan on connect.
+        assertTrue(AetherPolicy.shouldAutoScan(null))
+        assertTrue(AetherPolicy.shouldAutoScan(""))
+        // Manual endpoint saved -> priority, no auto-scan.
+        assertFalse(AetherPolicy.shouldAutoScan("188.114.96.100:955"))
+        // Clearing it (null again) returns to automatic: same rule.
+        assertTrue(AetherPolicy.shouldAutoScan(null))
+    }
+
+    @Test fun winnerFirstOrderingAndManualOverride() {
+        val ep = "162.159.192.1:443"
+        val ladder = AetherPolicy.buildSmartAttempts(AetherProtocol.MASQUE_H2, ep)
+        val winner = WgStrongAttempt(
+            ep, "gfw", fragment = true,
+            fragmentSize = "4-8", fragmentDelay = "5-15",
+        )
+        val ordered = AetherPolicy.orderAttemptsWithWinner(
+            ladder, winner, currentEndpoint = ep, manualEndpoint = null,
+            protocol = AetherProtocol.MASQUE_H2,
+        )
+        assertEquals(winner, ordered[0])
+        assertEquals(ladder.size, ordered.size) // dedup, re-search rest
+        // Manual endpoint overrides the winner's endpoint.
+        val manual = "188.114.96.100:443"
+        val orderedManual = AetherPolicy.orderAttemptsWithWinner(
+            ladder, winner, currentEndpoint = manual, manualEndpoint = manual,
+            protocol = AetherProtocol.MASQUE_H2,
+        )
+        assertEquals(manual, orderedManual[0].endpoint)
+        assertEquals("gfw", orderedManual[0].noize)
+        // WireGuard winner keeps its winning endpoint/port.
+        val wgWinner = WgStrongAttempt("188.114.96.100:4500", "aggressive")
+        val wgLadder = AetherPolicy.buildWgStrongAttempts(listOf("188.114.96.100:955"))
+        val wgOrdered = AetherPolicy.orderAttemptsWithWinner(
+            wgLadder, wgWinner, currentEndpoint = "188.114.96.100:955",
+            manualEndpoint = null, protocol = AetherProtocol.WIREGUARD,
+        )
+        assertEquals(wgWinner, wgOrdered[0])
+        // No winner: ladder unchanged.
+        assertEquals(
+            ladder,
+            AetherPolicy.orderAttemptsWithWinner(
+                ladder, null, ep, null, AetherProtocol.MASQUE_H2,
+            ),
+        )
+    }
+
+    @Test fun winnerEncodeDecodeRoundTripAndValidation() {
+        val attempt = WgStrongAttempt(
+            "188.114.96.100:4500", "aggressive", fragment = true,
+            opener = null, fragmentSize = "4-8", fragmentDelay = "5-15",
+        )
+        assertEquals(
+            attempt,
+            AetherPolicy.decodeWinner(AetherPolicy.encodeWinner(attempt)),
+        )
+        assertEquals(
+            WgStrongAttempt(null, null),
+            AetherPolicy.decodeWinner(
+                AetherPolicy.encodeWinner(WgStrongAttempt(null, null))
+            ),
+        )
+        assertNull(AetherPolicy.decodeWinner(null))
+        assertNull(AetherPolicy.decodeWinner("garbage"))
+        assertNull(AetherPolicy.decodeWinner("bad|gfw|0|||"))
+        assertNull(AetherPolicy.decodeWinner("1.2.3.4:443|bogus|0|||"))
+        assertEquals("gfw+fragment(4-8,5-15ms)", attempt.copy(
+            noize = "gfw", endpoint = null,
+        ).comboLabel())
+        assertEquals("default", WgStrongAttempt(null, null).comboLabel())
+    }
+}

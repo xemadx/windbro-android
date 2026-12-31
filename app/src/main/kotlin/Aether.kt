@@ -124,6 +124,35 @@ data class ScanResult(
     val best: Boolean = false,
 )
 
+/** One smart-obfuscation attempt (beta.15): a pinned endpoint
+ *  (null = let the core scan/pick), an obfuscation profile
+ *  (null = core default for the protocol), optional TLS
+ *  ClientHello fragmentation (HTTP/2 carriers) and an optional
+ *  HTTP/3 opener packet type. Used by strong WireGuard and by
+ *  the automatic escalation chain of the other protocols. */
+data class WgStrongAttempt(
+    val endpoint: String?,
+    val noize: String?,
+    val fragment: Boolean = false,
+    val opener: String? = null,
+    val fragmentSize: String? = null,
+    val fragmentDelay: String? = null,
+) {
+    /** Short human combo name for logs/UI, e.g.
+     *  "gfw+fragment(4-8,5-15ms)" or "default". */
+    fun comboLabel(): String {
+        val parts = mutableListOf(noize ?: "default")
+        if (fragment) {
+            parts += "fragment" +
+                if (fragmentSize != null || fragmentDelay != null) {
+                    "(${fragmentSize ?: "8-16"},${fragmentDelay ?: "2-10"}ms)"
+                } else ""
+        }
+        if (opener != null) parts += "opener=$opener"
+        return parts.joinToString("+")
+    }
+}
+
 /** Pure policy helpers (unit-tested). */
 object AetherPolicy {
     /** After an Aether failure on a given center, skip Aether for
@@ -215,12 +244,36 @@ object AetherPolicy {
         configPath: String,
         protocol: AetherProtocol,
         endpoint: String? = null,
+        noize: String? = null,
+        fragment: Boolean = false,
+        opener: String? = null,
+        fragmentSize: String? = null,
+        fragmentDelay: String? = null,
     ): List<String> {
         val args = mutableListOf(binaryPath)
         args += protocol.flags()
         args += listOf("--scan", "turbo", "-4", "--tls-verify")
         if (!endpoint.isNullOrBlank() && isValidEndpoint(endpoint)) {
             args += listOf(protocol.peerFlag(), endpoint.trim())
+        }
+        // beta.15 smart obfuscation: explicit profile instead of
+        // the core default, TLS ClientHello fragmentation for
+        // HTTP/2 carriers, opener packet for HTTP/3. Only known
+        // values are ever handed to the core.
+        if (noize in NOIZE_PROFILES) {
+            args += listOf("--noize", noize!!)
+        }
+        if (fragment) {
+            args += "--fragment"
+            if (isValidFragmentRange(fragmentSize)) {
+                args += listOf("--fragment-size", fragmentSize!!)
+            }
+            if (isValidFragmentRange(fragmentDelay)) {
+                args += listOf("--fragment-delay", fragmentDelay!!)
+            }
+        }
+        if (opener in OPENER_KINDS) {
+            args += listOf("--opener", opener!!)
         }
         args += listOf(
             "--bind", "127.0.0.1:$socksPort",
@@ -267,6 +320,243 @@ object AetherPolicy {
             AetherProtocol.GOOL -> if (hasIdentity) 90_000L else 150_000L
             AetherProtocol.MIM -> if (hasIdentity) 90_000L else 150_000L
         }
+
+    // ---- beta.15: "strong WireGuard" attempt chain ----
+    // On Emad's network every protocol connected except plain
+    // WireGuard: raw UDP WG is throttled/killed even to a scanned
+    // endpoint (tunnel stale, no peer data, 60s timeout). Strong
+    // mode therefore tries, in order, stronger obfuscation
+    // profiles, the saved scanned endpoints in turn, and common
+    // alternative WG ports on those IPs -- each with a short
+    // deadline and a clear Persian log line. It never switches to
+    // another protocol silently: if every attempt fails, the
+    // failure names WireGuard and suggests MASQUE HTTP/2.
+    // (--fragment / --opener / --handshake-via only affect
+    // TLS/HTTP3 handshakes, so they cannot help raw UDP WG and
+    // are deliberately not used here.)
+
+    /** Obfuscation profiles strong mode is allowed to pass. */
+    val WG_STRONG_NOIZE_PROFILES = listOf("gfw", "aggressive")
+
+    /** Common alternative WireGuard/WARP UDP ports tried on the
+     *  saved endpoint IPs when the scanned port is throttled. */
+    val WG_ALT_PORTS = listOf(4500, 2408, 500, 1701, 4443, 8443)
+
+    /** Hard cap on chain length so a dead network fails honestly
+     *  in bounded time instead of trying forever. */
+    const val WG_STRONG_MAX_ATTEMPTS = 10
+
+    /** Per-attempt deadline: much shorter than the plain 60s WG
+     *  deadline, so rotation actually happens. First run also
+     *  provisions the WARP identity, so it gets a little more. */
+    fun wgStrongAttemptDeadlineMs(hasIdentity: Boolean): Long =
+        if (hasIdentity) 20_000L else 30_000L
+
+    /** Env for strong attempts: declare a silent tunnel stale a
+     *  bit sooner and do not park a failed endpoint for the core's
+     *  default 300s cooldown while Badban is rotating endpoints
+     *  itself (each attempt is a fresh core process anyway). */
+    val WG_STRONG_ENV = mapOf(
+        "AETHER_WG_STALE_SECS" to "8",
+        "AETHER_WG_ENDPOINT_COOLDOWN_SECS" to "30",
+    )
+
+    /**
+     * Builds the ordered strong-WireGuard attempt chain from the
+     * saved scanned endpoints (fastest first, may be empty).
+     * Order: best endpoint with gfw, then aggressive; next saved
+     * endpoints with gfw; then alternative ports (4500 first) on
+     * the saved IPs alternating profiles. Duplicates removed,
+     * invalid endpoints dropped, capped at [WG_STRONG_MAX_ATTEMPTS].
+     * With no saved endpoint the core scans by itself, so the
+     * chain is just gfw then aggressive on its own pick.
+     */
+    fun buildWgStrongAttempts(savedEndpoints: List<String>): List<WgStrongAttempt> {
+        val endpoints = savedEndpoints
+            .map { it.trim() }
+            .filter { isValidEndpoint(it) }
+            .distinct()
+        if (endpoints.isEmpty()) {
+            return WG_STRONG_NOIZE_PROFILES.map { WgStrongAttempt(null, it) }
+        }
+        val attempts = mutableListOf<WgStrongAttempt>()
+        fun add(endpoint: String?, noize: String) {
+            val attempt = WgStrongAttempt(endpoint, noize)
+            if (attempt !in attempts && attempts.size < WG_STRONG_MAX_ATTEMPTS) {
+                attempts += attempt
+            }
+        }
+        // 1) Best scanned endpoint, both strong profiles.
+        add(endpoints[0], "gfw")
+        add(endpoints[0], "aggressive")
+        // 2) Rotate through the other saved scanned endpoints.
+        for (endpoint in endpoints.drop(1).take(3)) add(endpoint, "gfw")
+        // 3) Lighter profiles on the best endpoint: some networks
+        // throttle the heavy obfuscation fingerprint itself.
+        add(endpoints[0], "light")
+        add(endpoints[0], "off")
+        // 4) Alternative ports on the saved IPs (4500 first).
+        var profileIndex = 0
+        for (port in WG_ALT_PORTS) {
+            for (endpoint in endpoints.take(2)) {
+                val host = parseConnectAuthority(endpoint)?.first ?: continue
+                val alt = if (host.contains(':')) "[$host]:$port" else "$host:$port"
+                if (alt == endpoint) continue
+                add(alt, WG_STRONG_NOIZE_PROFILES[profileIndex % 2])
+                profileIndex++
+                if (attempts.size >= WG_STRONG_MAX_ATTEMPTS) break
+            }
+            if (attempts.size >= WG_STRONG_MAX_ATTEMPTS) break
+        }
+        return attempts
+    }
+
+    /** Every obfuscation profile the core accepts. */
+    val NOIZE_PROFILES =
+        listOf("off", "light", "firewall", "balanced", "gfw", "aggressive")
+
+    /** HTTP/3 opener packet kinds the core accepts. */
+    val OPENER_KINDS = listOf("auto", "stun", "quic-v2", "off")
+
+    /**
+     * beta.15 smart obfuscation for the non-WireGuard protocols:
+     * start with the profile that is proven on a normal network
+     * (core default), and only if that cannot come up escalate
+     * automatically to the hard-network settings -- gfw profile
+     * plus TLS ClientHello fragmentation on HTTP/2 carriers
+     * (MASQUE h2 / gool / mim), gfw plus a different opener
+     * packet on HTTP/3. Escalation is failure-driven, so a
+     * network where the default works pays nothing.
+     * (--handshake-via needs a helper country/URL the user has
+     * not configured, so it is deliberately not invented here.)
+     */
+    fun buildSmartAttempts(
+        protocol: AetherProtocol,
+        endpoint: String?,
+    ): List<WgStrongAttempt> = when (protocol) {
+        // HTTP/3: opener packet + profile combinations.
+        AetherProtocol.MASQUE_H3 -> listOf(
+            WgStrongAttempt(endpoint, null),
+            WgStrongAttempt(endpoint, "gfw", opener = "stun"),
+            WgStrongAttempt(endpoint, "gfw", opener = "quic-v2"),
+            WgStrongAttempt(endpoint, "aggressive", opener = "stun"),
+            WgStrongAttempt(endpoint, "light", opener = "auto"),
+            WgStrongAttempt(endpoint, "gfw", opener = "off"),
+        )
+        AetherProtocol.WIREGUARD -> listOf(WgStrongAttempt(endpoint, null))
+        // HTTP/2 carriers (MASQUE h2 / gool / mim): profile x
+        // fragmentation combinations, escalating only on failure.
+        // ECH is never used (audit: it can bypass gateway
+        // pinning) and --masque-sni values are not invented.
+        else -> listOf(
+            WgStrongAttempt(endpoint, null),
+            WgStrongAttempt(endpoint, "gfw"),
+            WgStrongAttempt(endpoint, "gfw", fragment = true),
+            WgStrongAttempt(
+                endpoint, "gfw", fragment = true,
+                fragmentSize = "4-8", fragmentDelay = "5-15",
+            ),
+            WgStrongAttempt(
+                endpoint, "aggressive", fragment = true,
+                fragmentSize = "2-4", fragmentDelay = "10-20",
+            ),
+            WgStrongAttempt(endpoint, "light", fragment = true),
+        )
+    }
+
+    /** Winner-first ordering: the combo that worked last time on
+     *  this network/protocol is tried first (fast reconnect); if
+     *  it fails now, the rest of the ladder is the re-search.
+     *  The current manual/auto endpoint replaces the winner's
+     *  endpoint when one is known, except for WireGuard where
+     *  the winning endpoint/port itself is part of the win and
+     *  no manual endpoint overrides it. */
+    fun orderAttemptsWithWinner(
+        ladder: List<WgStrongAttempt>,
+        winner: WgStrongAttempt?,
+        currentEndpoint: String?,
+        manualEndpoint: String?,
+        protocol: AetherProtocol,
+    ): List<WgStrongAttempt> {
+        if (winner == null) return ladder
+        val winnerAttempt = when {
+            manualEndpoint != null -> winner.copy(endpoint = manualEndpoint)
+            protocol == AetherProtocol.WIREGUARD && winner.endpoint != null ->
+                winner
+            currentEndpoint != null -> winner.copy(endpoint = currentEndpoint)
+            else -> winner
+        }
+        return (listOf(winnerAttempt) + ladder).distinct()
+    }
+
+    /** `n` or `a-b` with sane bounds, for fragment size/delay. */
+    fun isValidFragmentRange(value: String?): Boolean {
+        if (value.isNullOrBlank()) return false
+        val parts = value.trim().split("-")
+        if (parts.size !in 1..2) return false
+        val numbers = parts.map { it.toIntOrNull() ?: return false }
+        return numbers.all { it in 1..200 } &&
+            (numbers.size == 1 || numbers[0] <= numbers[1])
+    }
+
+    /** Persisted winning combo, pipe-encoded; validated on load
+     *  so a corrupt value can never reach the core. */
+    fun encodeWinner(attempt: WgStrongAttempt): String = listOf(
+        attempt.endpoint ?: "",
+        attempt.noize ?: "",
+        if (attempt.fragment) "1" else "0",
+        attempt.opener ?: "",
+        attempt.fragmentSize ?: "",
+        attempt.fragmentDelay ?: "",
+    ).joinToString("|")
+
+    fun decodeWinner(raw: String?): WgStrongAttempt? {
+        if (raw.isNullOrBlank()) return null
+        val parts = raw.split("|")
+        if (parts.size != 6) return null
+        val endpoint = parts[0].takeIf { it.isNotBlank() }
+        if (endpoint != null && !isValidEndpoint(endpoint)) return null
+        val noize = parts[1].takeIf { it.isNotBlank() }
+        if (noize != null && noize !in NOIZE_PROFILES) return null
+        val opener = parts[3].takeIf { it.isNotBlank() }
+        if (opener != null && opener !in OPENER_KINDS) return null
+        val size = parts[4].takeIf { it.isNotBlank() }
+        val delay = parts[5].takeIf { it.isNotBlank() }
+        if (size != null && !isValidFragmentRange(size)) return null
+        if (delay != null && !isValidFragmentRange(delay)) return null
+        return WgStrongAttempt(
+            endpoint = endpoint,
+            noize = noize,
+            fragment = parts[2] == "1",
+            opener = opener,
+            fragmentSize = size,
+            fragmentDelay = delay,
+        )
+    }
+
+    /** Per-attempt deadline inside a smart-escalation chain:
+     *  shorter than the plain single-attempt deadline so the
+     *  stronger profile is actually reached on a hard network,
+     *  still generous for first-run identity provisioning. */
+    fun smartAttemptDeadlineMs(
+        protocol: AetherProtocol,
+        hasIdentity: Boolean,
+    ): Long = when (protocol) {
+        AetherProtocol.GOOL, AetherProtocol.MIM ->
+            if (hasIdentity) 45_000L else 60_000L
+        else -> if (hasIdentity) 30_000L else 45_000L
+    }
+
+    /** beta.15 auto-scan rule: scan automatically on connect
+     *  exactly when the user has NOT saved a manual endpoint for
+     *  this protocol. A manual endpoint always wins and no
+     *  auto-scan runs; clearing it returns to automatic. */
+    fun shouldAutoScan(manualEndpoint: String?): Boolean =
+        manualEndpoint.isNullOrBlank()
+
+    /** Auto-scan budget on connect: turbo mode, bounded so
+     *  connecting never hangs on the scan itself. */
+    const val AUTO_SCAN_TIMEOUT_MS = 75_000L
 
     /** Overall scanner budget per mode (the core has its own inner
      *  deadlines; this is Badban's outer bound). */
@@ -751,6 +1041,12 @@ class AetherChain(
         deadlineMs: Long,
         isCurrent: () -> Boolean,
         socketRegistry: MutableSet<Socket>? = null,
+        noize: String? = null,
+        extraEnv: Map<String, String> = emptyMap(),
+        fragment: Boolean = false,
+        opener: String? = null,
+        fragmentSize: String? = null,
+        fragmentDelay: String? = null,
     ): WarpTrace {
         val binary = binaryFile()
         val workDir = File(context.filesDir, "aether").apply { mkdirs() }
@@ -762,13 +1058,21 @@ class AetherChain(
                 configPath = File(workDir, "aether.toml").absolutePath,
                 protocol = protocol,
                 endpoint = endpoint,
+                noize = noize,
+                fragment = fragment,
+                opener = opener,
+                fragmentSize = fragmentSize,
+                fragmentDelay = fragmentDelay,
             )
             onEvent(
                 "aether starting v${AetherInfo.VERSION} protocol=${protocol.key} " +
-                    "endpoint=${endpoint ?: "scan"} socks=127.0.0.1:$socksPort " +
-                    "identity=${hasIdentity()}"
+                    "endpoint=${endpoint ?: "scan"} noize=${noize ?: "default"} " +
+                    "fragment=$fragment opener=${opener ?: "auto"} " +
+                    "socks=127.0.0.1:$socksPort identity=${hasIdentity()}"
             )
-            return launch(args, workDir, deadlineMs, isCurrent, socketRegistry)
+            return launch(
+                args, workDir, deadlineMs, isCurrent, socketRegistry, extraEnv,
+            )
         } catch (e: Exception) {
             stop()
             throw e
@@ -789,6 +1093,7 @@ class AetherChain(
         deadlineMs: Long,
         isCurrent: () -> Boolean,
         socketRegistry: MutableSet<Socket>?,
+        extraEnv: Map<String, String> = emptyMap(),
     ): WarpTrace {
         try {
             val builder = ProcessBuilder(args)
@@ -799,6 +1104,9 @@ class AetherChain(
             // Belt and braces with --tls-verify; ECH explicitly off.
             builder.environment()["AETHER_TLS_VERIFY"] = "1"
             builder.environment().remove("AETHER_ECH")
+            // beta.15 strong-WG tuning (stale/cooldown); empty for
+            // every other path, so their behaviour is unchanged.
+            extraEnv.forEach { (key, value) -> builder.environment()[key] = value }
             val proc = builder.start()
             process = proc
             Thread {

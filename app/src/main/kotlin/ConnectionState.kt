@@ -15,7 +15,15 @@ enum class TunnelMode { AETHER_ONLY, WINDSCRIBE_TCP, WINDSCRIBE_AETHER }
 sealed interface ConnectionState {
     data object Disconnected : ConnectionState
     data class Connecting(val centerKey: String, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
-    data class Probing(val centerKey: String, val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP) : ConnectionState
+    /** [detail] is a live human line for long multi-attempt
+     *  connects (beta.15 strong WireGuard: which endpoint/profile
+     *  is being tried now), shown instead of the generic probing
+     *  text. Null keeps the old behaviour. */
+    data class Probing(
+        val centerKey: String,
+        val mode: TunnelMode = TunnelMode.WINDSCRIBE_TCP,
+        val detail: String? = null,
+    ) : ConnectionState
     /** [publicIp] is the real exit IP: the WARP exit in Aether mode
      *  ([viaAether] true, UDP active), otherwise the Windscribe exit.
      *  [fallback] true means Aether was enabled but failed and the
@@ -44,7 +52,9 @@ object ConnectionTransitions {
                 to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected
         is ConnectionState.Probing ->
             to is ConnectionState.Connected || to is ConnectionState.Failed ||
-                to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected
+                to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected ||
+                // beta.15: strong-WG attempt updates stay in Probing.
+                to is ConnectionState.Probing
         is ConnectionState.Connected ->
             to is ConnectionState.Disconnecting || to is ConnectionState.Disconnected ||
                 to is ConnectionState.Failed || to is ConnectionState.Connecting ||

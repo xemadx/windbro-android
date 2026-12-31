@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.14** (versionCode 20014), branch `compose-redesign`
+- App: **2.0.0-beta.15** (versionCode 20015), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,37 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.15 — strong WireGuard + smart obfuscation engine + auto-scan (beta)
+
+- **Strong WireGuard switch** (Aether tab, shown when WireGuard is
+  selected, default on): automatically tests obfuscation combos
+  (`gfw`/`aggressive`/`light`/`off`), rotates through the saved
+  scanned endpoints and alternative ports (4500 first), short
+  deadline per attempt, clear live Persian log line naming the
+  endpoint/combo being tried. No silent protocol switch; honest
+  failure names WireGuard and suggests MASQUE HTTP/2. On a network
+  that fully blocks WireGuard UDP it may still not connect.
+- **Smart obfuscation engine (all Aether protocols, nothing to
+  configure):** tests combinations itself — noize profiles × TLS
+  fragment size/delay on HTTP/2 carriers (MASQUE h2/gool/mim),
+  opener kinds (stun/quic-v2/off) on HTTP/3 — escalating only on
+  failure, connecting with the first combo that really works
+  (verified WARP exit). The winning combo is saved per
+  network+protocol (transport + DNS fingerprint, no SSID/location
+  permission) and tried first next time; if it fails, the ladder
+  re-searches and the new winner replaces it. ECH stays off.
+- **Auto-scan on connect:** with no manual endpoint saved,
+  connecting auto-scans (turbo, real handshakes), shows the stage
+  in the UI, and connects to the best endpoint. A manually saved
+  endpoint always has priority and no auto-scan runs; clearing it
+  returns to automatic. Auto-found endpoints never become manual.
+- CI emulator proves WireGuard per booster (gfw, aggressive),
+  rotation past a deliberately broken first endpoint, escalation
+  to `gfw+fragment(4-8,5-15ms)`, auto-scan/manual-priority/
+  clear-returns-to-auto through the real production path, real
+  other-app TCP+UDP traffic, screenshots, fixed signing key, and
+  upgrade over the real beta.14 APK.
 
 ## beta.14 — all Aether protocols + endpoint scanner (beta)
 

@@ -112,6 +112,10 @@ data class Strings(
     val scanFailed: String,
     val scanLogTitle: String,
     val scanModeHint: String,
+    // beta.15: strong WireGuard + auto-scan + smart engine
+    val wgStrongTitle: String,
+    val wgStrongDesc: String,
+    val autoScanHint: String,
 )
 
 val FaStrings = Strings(
@@ -218,12 +222,15 @@ val FaStrings = Strings(
     scanResultsTitle = "نتیجه‌ها (سریع‌ترین اول)",
     scanBestBadge = "بهترین",
     scanUseEndpoint = "استفاده از این",
-    scanSavedEndpoint = "اندپوینت ذخیره‌شده برای اتصال بعدی",
+    scanSavedEndpoint = "اندپوینت دستی ذخیره‌شده (اولویت دارد؛ اسکن خودکار انجام نمی‌شود)",
     scanClearEndpoint = "پاک‌کردن اندپوینت",
     scanNoResults = "هیچ اندپوینتی جواب نداد؛ حالت اسکن قوی‌تر یا پروتکل دیگری را امتحان کن.",
     scanFailed = "اسکن ناموفق بود",
     scanLogTitle = "لاگ زنده اسکن",
     scanModeHint = "turbo سریع‌ترین است؛ ironclad کندترین و مطمئن‌ترین (تونل واقعی باز می‌کند و درخواست واقعی می‌فرستد).",
+    wgStrongTitle = "وایرگارد قوی",
+    wgStrongDesc = "خودش ترکیب‌های مبهم‌سازی (gfw و aggressive)، اندپوینت‌های اسکن‌شده و پورت‌های جایگزین مثل ۴۵۰۰ را یکی‌یکی تست می‌کند تا وصل شود؛ ترکیب برنده برای همین شبکه ذخیره می‌شود. روی شبکه‌ای که UDP وایرگارد را کامل می‌بندد ممکن است باز هم وصل نشود؛ آن‌وقت MASQUE HTTP/2 مطمئن‌تر است.",
+    autoScanHint = "مبهم‌سازی هوشمند خودکار است و چیزی را دستی تنظیم نمی‌کنی: اگر اندپوینت دستی انتخاب نکرده باشی، هنگام اتصال خودش اسکن می‌کند و به بهترین اندپوینت وصل می‌شود. اندپوینت دستی همیشه اولویت دارد و اسکن خودکار انجام نمی‌شود؛ اگر پاکش کنی، دوباره خودکار می‌شود.",
 )
 
 val EnStrings = Strings(
@@ -330,12 +337,15 @@ val EnStrings = Strings(
     scanResultsTitle = "Results (fastest first)",
     scanBestBadge = "best",
     scanUseEndpoint = "Use this",
-    scanSavedEndpoint = "Saved endpoint for the next connect",
+    scanSavedEndpoint = "Saved manual endpoint (priority; no auto-scan)",
     scanClearEndpoint = "Clear endpoint",
     scanNoResults = "No endpoint answered; try a stronger scan mode or another protocol.",
     scanFailed = "Scan failed",
     scanLogTitle = "Live scan log",
     scanModeHint = "turbo is fastest; ironclad is slowest and most certain (opens a real tunnel and sends a real request).",
+    wgStrongTitle = "Strong WireGuard",
+    wgStrongDesc = "Automatically tests obfuscation combos (gfw and aggressive), scanned endpoints and alternative ports like 4500 until it connects; the winning combo is saved for this network. On a network that fully blocks WireGuard UDP it may still not connect; MASQUE HTTP/2 is more reliable then.",
+    autoScanHint = "Smart obfuscation is fully automatic, nothing to configure: with no manual endpoint saved, connecting auto-scans and uses the best endpoint. A manual endpoint always has priority and no auto-scan runs; clear it to return to automatic.",
 )
 
 fun stringsFor(lang: String): Strings = if (lang == "en") EnStrings else FaStrings

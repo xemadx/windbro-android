@@ -204,6 +204,55 @@ class Store(context: Context) {
     fun endpointFor(protocol: AetherProtocol): String? =
         savedEndpoint?.takeIf { savedEndpointProtocol == protocol }
 
+    /** beta.15: full saved scan list (fastest first) for a
+     *  protocol, so strong WireGuard can rotate through several
+     *  scanned endpoints instead of only the single saved one.
+     *  The explicitly saved endpoint always comes first. */
+    fun endpointsFor(protocol: AetherProtocol): List<String> {
+        val list = (prefs.getString(KEY_AETHER_ENDPOINT_LIST, "") ?: "")
+            .split('\n')
+            .map { it.trim() }
+            .filter { AetherPolicy.isValidEndpoint(it) }
+        val merged = mutableListOf<String>()
+        // Manual endpoint first (it always has priority), then the
+        // last scan list for this protocol. The list has its own
+        // protocol tag: an auto-scan list must never turn into a
+        // "manual" endpoint, or the next connect would stop
+        // auto-scanning (beta.15 rule).
+        if (savedEndpointProtocol == protocol) {
+            savedEndpoint?.let { merged += it }
+        }
+        if (prefs.getString(KEY_AETHER_ENDPOINT_LIST_PROTOCOL, null) ==
+            protocol.key
+        ) {
+            merged += list
+        }
+        return merged.distinct().take(8)
+    }
+
+    /** Persist the scan result list (tagged with its protocol).
+     *  Called when a scan finishes and when an endpoint is picked,
+     *  so the rotation list survives restarts. */
+    fun saveScanEndpoints(protocol: AetherProtocol, endpoints: List<String>) {
+        val valid = endpoints.map { it.trim() }
+            .filter { AetherPolicy.isValidEndpoint(it) }
+            .distinct().take(8)
+        if (valid.isEmpty()) return
+        prefs.edit()
+            .putString(KEY_AETHER_ENDPOINT_LIST, valid.joinToString("\n"))
+            .putString(KEY_AETHER_ENDPOINT_LIST_PROTOCOL, protocol.key)
+            .apply()
+    }
+
+    /** beta.15 "strong WireGuard" switch. Default ON: selecting
+     *  WireGuard then connecting runs the attempt chain (gfw /
+     *  aggressive obfuscation, scanned-endpoint rotation,
+     *  alternative ports). Turning it off restores the plain
+     *  single beta.14 WireGuard attempt. */
+    var wgStrong: Boolean
+        get() = prefs.getBoolean(KEY_WG_STRONG, true)
+        set(value) { prefs.edit().putBoolean(KEY_WG_STRONG, value).apply() }
+
     fun saveEndpoint(protocol: AetherProtocol, endpoint: String, rttMs: Double) {
         if (!AetherPolicy.isValidEndpoint(endpoint)) return
         prefs.edit()
@@ -218,8 +267,51 @@ class Store(context: Context) {
             .remove(KEY_AETHER_ENDPOINT)
             .remove(KEY_AETHER_ENDPOINT_PROTOCOL)
             .remove(KEY_AETHER_ENDPOINT_RTT)
+            .remove(KEY_AETHER_ENDPOINT_LIST)
+            .remove(KEY_AETHER_ENDPOINT_LIST_PROTOCOL)
             .apply()
     }
+
+    /** beta.15 smart-engine winner per network+protocol key
+     *  (key built by TunnelService from transport + DNS servers;
+     *  no SSID/location permission involved). The winning
+     *  obfuscation combo is tried first next time on the same
+     *  network; if it fails, the ladder re-searches and the new
+     *  winner overwrites this. */
+    fun smartWinner(key: String): WgStrongAttempt? {
+        val map = smartWinnerMap()
+        return AetherPolicy.decodeWinner(map[key])
+    }
+
+    fun saveSmartWinner(key: String, attempt: WgStrongAttempt) {
+        val map = smartWinnerMap().toMutableMap()
+        map[key] = AetherPolicy.encodeWinner(attempt)
+        // Keep the map bounded: newest entries last.
+        val trimmed = map.entries.toList().takeLast(24)
+        prefs.edit().putString(
+            KEY_SMART_WINNERS,
+            trimmed.joinToString("\n") { "${it.key}=${it.value}" },
+        ).apply()
+    }
+
+    fun clearSmartWinner(key: String) {
+        val map = smartWinnerMap().toMutableMap()
+        if (map.remove(key) == null) return
+        prefs.edit().putString(
+            KEY_SMART_WINNERS,
+            map.entries.joinToString("\n") { "${it.key}=${it.value}" },
+        ).apply()
+    }
+
+    private fun smartWinnerMap(): Map<String, String> =
+        (prefs.getString(KEY_SMART_WINNERS, "") ?: "")
+            .split('\n')
+            .mapNotNull { line ->
+                val idx = line.indexOf('=')
+                if (idx <= 0) null
+                else line.substring(0, idx) to line.substring(idx + 1)
+            }
+            .toMap()
 
     var favorites: Set<String>
         get() = prefs.getStringSet(KEY_FAVORITES, emptySet()) ?: emptySet()
@@ -285,6 +377,11 @@ class Store(context: Context) {
         private const val KEY_AETHER_ENDPOINT = "aether_endpoint"
         private const val KEY_AETHER_ENDPOINT_PROTOCOL = "aether_endpoint_protocol"
         private const val KEY_AETHER_ENDPOINT_RTT = "aether_endpoint_rtt"
+        private const val KEY_AETHER_ENDPOINT_LIST = "aether_endpoint_list"
+        private const val KEY_WG_STRONG = "wg_strong"
+        private const val KEY_SMART_WINNERS = "smart_winners"
+        private const val KEY_AETHER_ENDPOINT_LIST_PROTOCOL =
+            "aether_endpoint_list_protocol"
         private const val KEY_FAVORITES = "favorites"
         private const val KEY_RECENT = "recent"
         private const val KEY_SELECTED = "selected_server"

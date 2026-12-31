@@ -84,6 +84,7 @@ class MainActivity : ComponentActivity() {
                     onTab = vm::setTab,
                     onSignOut = vm::signOut,
                     onProtocol = vm::setAetherProtocol,
+                    onWgStrong = vm::setWgStrong,
                     onScanMode = vm::setScanMode,
                     onScanStart = vm::startScan,
                     onScanCancel = vm::cancelScan,

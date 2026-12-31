@@ -128,6 +128,7 @@ fun WindBroApp(
     onSignOut: () -> Unit,
     onTab: (ClientTab) -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
+    onWgStrong: (Boolean) -> Unit,
     onScanMode: (AetherScanMode) -> Unit,
     onScanStart: () -> Unit,
     onScanCancel: () -> Unit,
@@ -159,7 +160,7 @@ fun WindBroApp(
                 Screen.MAIN -> MainScreen(
                     state, connection, onConnectToggle, onNavigate, onRetryServers,
                     onTab, onLogin, onCaptchaSubmit, onCaptchaRefresh,
-                    onWindscribeCombined, onProtocol,
+                    onWindscribeCombined, onProtocol, onWgStrong,
                 )
                 Screen.SERVERS -> ServersScreen(
                     state, connection, onNavigate, onSearch, onSelect,
@@ -366,7 +367,7 @@ private fun statusText(strings: Strings, connection: ConnectionState): String =
     when (connection) {
         is ConnectionState.Connected -> strings.connected
         is ConnectionState.Connecting -> strings.connecting
-        is ConnectionState.Probing -> strings.probing
+        is ConnectionState.Probing -> connection.detail ?: strings.probing
         is ConnectionState.Disconnecting -> strings.disconnecting
         is ConnectionState.Reconnecting -> strings.reconnecting
         is ConnectionState.Failed -> strings.failed
@@ -661,6 +662,7 @@ private fun MainScreen(
     onCaptchaRefresh: () -> Unit,
     onWindscribeCombined: (Boolean) -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
+    onWgStrong: (Boolean) -> Unit,
 ) {
     val strings = state.strings
     Scaffold(
@@ -709,6 +711,7 @@ private fun MainScreen(
                     when (tab) {
                         ClientTab.AETHER -> AetherTab(
                             state, connection, onConnectToggle, onProtocol,
+                            onWgStrong,
                         )
                         ClientTab.WINDSCRIBE -> WindscribeTab(
                             state, connection, onConnectToggle, onNavigate,
@@ -739,6 +742,7 @@ private fun AetherTab(
     connection: ConnectionState,
     onConnectToggle: () -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
+    onWgStrong: (Boolean) -> Unit,
 ) {
     val strings = state.strings
     Row(
@@ -760,7 +764,7 @@ private fun AetherTab(
     Spacer(Modifier.height(14.dp))
     ConnectSection(state, connection, onConnectToggle)
     Spacer(Modifier.height(18.dp))
-    ProtocolSelector(state, connection, onProtocol)
+    ProtocolSelector(state, connection, onProtocol, onWgStrong)
     Spacer(Modifier.height(14.dp))
     Card(
         modifier = Modifier.fillMaxWidth()

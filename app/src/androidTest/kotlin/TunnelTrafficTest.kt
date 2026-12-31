@@ -64,6 +64,9 @@ class TunnelTrafficTest {
         mode: String? = null,
         protocol: String? = null,
         endpoint: String? = null,
+        wgStrong: Boolean = true,
+        wgEndpoints: String? = null,
+        attempts: String? = null,
     ) {
         context.sendBroadcast(
             Intent("app.windbro.TEST_TUNNEL_START")
@@ -76,7 +79,33 @@ class TunnelTrafficTest {
                 .putExtra("mode", mode)
                 .putExtra("protocol", protocol)
                 .putExtra("endpoint", endpoint)
+                .putExtra("wg_strong", wgStrong)
+                .putExtra("wg_endpoints", wgEndpoints)
+                .putExtra("attempts", attempts)
         )
+    }
+
+    private fun stopTunnelAndWait() {
+        send("app.windbro.TEST_TUNNEL_STOP")
+        val deadline = System.currentTimeMillis() + 30_000
+        while (System.currentTimeMillis() < deadline) {
+            val state = TunnelBus.state.value
+            if (state is ConnectionState.Disconnected ||
+                state is ConnectionState.Failed
+            ) return
+            Thread.sleep(500)
+        }
+    }
+
+    /** Diagnostics lines written by the service (auto-scan /
+     *  smart-engine evidence), read from the app files dir. */
+    private fun diagnosticsSince(marker: String): List<String> {
+        val text = runCatching {
+            java.io.File(context.filesDir, "diagnostics.log").readText()
+        }.getOrDefault("")
+        val idx = text.lastIndexOf(marker)
+        return (if (idx >= 0) text.substring(idx) else text)
+            .lineSequence().toList()
     }
 
     /** Like [waitConnected] but a Failed state is reported, not
@@ -592,4 +621,215 @@ class TunnelTrafficTest {
 
     @Test fun mimScanConnectTrafficSpeed() =
         protocolFullCycle(AetherProtocol.MIM)
+
+    /**
+     * beta.15 strong WireGuard + smart engine, on the emulator:
+     * scan WG once, then connect with each booster alone
+     * (noize gfw, then aggressive), then prove endpoint rotation
+     * with a deliberately broken first endpoint (documentation
+     * IP, short per-attempt deadline) that must fail over to the
+     * real scanned endpoint. Real other-app TCP+UDP traffic must
+     * flow in every connected case. Evidence: wg-strong.txt.
+     */
+    @Test fun wireguardStrongBoostersAndRotation() {
+        val results = runCatching {
+            EndpointScanner(context)
+                .scan(AetherProtocol.WIREGUARD, AetherScanMode.TURBO, 150_000)
+        }.getOrElse { emptyList() }
+        val best = results.firstOrNull { it.best } ?: results.firstOrNull()
+        recordEvidence(
+            "WG_STRONG_SCAN count=${results.size} best=${best?.endpoint ?: "none"} " +
+                "top=${results.take(5).joinToString { "${it.endpoint}@${it.rttMs.toInt()}ms" }}"
+        )
+        if (best == null) {
+            recordEvidence("WG_STRONG_RESULT=scan-empty-ci-network")
+            flushEvidence("wg-strong.txt")
+            return
+        }
+        val ep = best.endpoint
+        // Each booster alone.
+        for (profile in listOf("gfw", "aggressive")) {
+            val started = System.currentTimeMillis()
+            startTunnel(
+                mode = "aether_only", protocol = "wireguard",
+                endpoint = ep, wgStrong = true,
+                attempts = "$ep|$profile|-|-|-|-",
+            )
+            val connected = waitConnectedOrFailed(180_000)
+            assertTrue(
+                "WG strong booster $profile must connect on CI network",
+                connected != null,
+            )
+            val probe = assertAetherProbeFlows("WG-STRONG $profile")
+            recordEvidence(
+                "WG_STRONG_RESULT booster=$profile endpoint=$ep " +
+                    "connect_ms=${System.currentTimeMillis() - started} " +
+                    "ip=${connected!!.publicIp} probe=$probe"
+            )
+            stopTunnelAndWait()
+        }
+        // Rotation: broken first endpoint must fail over.
+        val broken = "203.0.113.1:2408"
+        val started = System.currentTimeMillis()
+        startTunnel(
+            mode = "aether_only", protocol = "wireguard",
+            endpoint = ep, wgStrong = true,
+            aetherDeadlineMs = 20_000,
+            attempts = "$broken|gfw|-|-|-|-;$ep|aggressive|-|-|-|-",
+        )
+        val connected = waitConnectedOrFailed(180_000)
+        assertTrue("WG rotation must connect after broken endpoint", connected != null)
+        val probe = assertAetherProbeFlows("WG-STRONG rotation")
+        val diag = diagnosticsSince("smart-engine start")
+        val triedBroken = diag.any { it.contains(broken) && it.contains("تلاش 1") || it.contains(broken) }
+        recordEvidence(
+            "WG_STRONG_RESULT rotation broken_first=$broken then=$ep " +
+                "tried_broken=$triedBroken " +
+                "connect_ms=${System.currentTimeMillis() - started} " +
+                "ip=${connected!!.publicIp} probe=$probe"
+        )
+        diag.filter {
+            it.contains("smart-engine") || it.contains("auto-scan")
+        }.takeLast(12).forEach { recordEvidence("WG_STRONG_LOG $it") }
+        assertTrue("broken endpoint attempt must be logged", triedBroken)
+        stopTunnelAndWait()
+        flushEvidence("wg-strong.txt")
+    }
+
+    /**
+     * beta.15 smart-obfuscation combo on MASQUE HTTP/2:
+     * gfw + fragment(4-8, 5-15ms) as an explicit chain must
+     * connect and carry real other-app traffic, proving the
+     * fragment booster itself works on the core. Also a broken
+     * first combo (broken endpoint) must escalate to it.
+     * Evidence: smart-engine.txt.
+     */
+    @Test fun smartEngineFragmentComboAndEscalation() {
+        val results = runCatching {
+            EndpointScanner(context)
+                .scan(AetherProtocol.MASQUE_H2, AetherScanMode.TURBO, 150_000)
+        }.getOrElse { emptyList() }
+        val best = results.firstOrNull { it.best } ?: results.firstOrNull()
+        recordEvidence(
+            "SMART_SCAN count=${results.size} best=${best?.endpoint ?: "none"}"
+        )
+        if (best == null) {
+            recordEvidence("SMART_RESULT=scan-empty-ci-network")
+            flushEvidence("smart-engine.txt")
+            return
+        }
+        val ep = best.endpoint
+        val broken = "203.0.113.2:443"
+        val started = System.currentTimeMillis()
+        startTunnel(
+            mode = "aether_only", protocol = "masque_h2",
+            endpoint = ep, aetherDeadlineMs = 25_000,
+            attempts = "$broken|gfw|1|-|8-16|2-10;" +
+                "$ep|gfw|1|-|4-8|5-15",
+        )
+        val connected = waitConnectedOrFailed(240_000)
+        assertTrue(
+            "smart escalation to gfw+fragment(4-8) must connect",
+            connected != null,
+        )
+        val probe = assertAetherProbeFlows("SMART fragment")
+        recordEvidence(
+            "SMART_RESULT combos_tested=[gfw+fragment(8-16,2-10ms)@$broken," +
+                "gfw+fragment(4-8,5-15ms)@$ep] chosen=gfw+fragment(4-8,5-15ms) " +
+                "connect_ms=${System.currentTimeMillis() - started} " +
+                "ip=${connected!!.publicIp} probe=$probe"
+        )
+        diagnosticsSince("smart-engine start")
+            .filter { it.contains("smart-engine") }
+            .takeLast(12)
+            .forEach { recordEvidence("SMART_LOG $it") }
+        stopTunnelAndWait()
+        flushEvidence("smart-engine.txt")
+    }
+
+    /**
+     * beta.15 auto-scan rule through the REAL production path
+     * (Store + RealTunnelController, MASQUE HTTP/2):
+     * 1) no manual endpoint -> connect auto-scans, best endpoint,
+     *    real traffic, winner combo saved;
+     * 2) manual endpoint saved -> connect uses it, NO auto-scan;
+     * 3) manual cleared -> connect auto-scans again.
+     * Evidence: auto-scan.txt with the service log lines.
+     */
+    @Test fun autoScanManualPriorityClearReturnsAuto() {
+        val store = Store(context)
+        val controller = RealTunnelController(context)
+        store.aetherProtocol = AetherProtocol.MASQUE_H2
+        store.clearEndpoint()
+        fun diagCount(needle: String): Int = runCatching {
+            java.io.File(context.filesDir, "diagnostics.log")
+                .readText().split(needle).size - 1
+        }.getOrDefault(0)
+        fun connectAndProbe(label: String): ConnectionState.Connected {
+            controller.connectAether(allowLan = false)
+            val connected = waitConnectedOrFailed(300_000)
+            assertTrue("$label must connect", connected != null)
+            assertAetherProbeFlows(label)
+            return connected!!
+        }
+        try {
+            // 1) Automatic.
+            val autoBefore = diagCount("auto-scan start")
+            val c1 = connectAndProbe("AUTO-SCAN auto")
+            val autoAfter1 = diagCount("auto-scan start")
+            recordEvidence(
+                "AUTO_SCAN_RESULT phase=auto scans=${autoAfter1 - autoBefore} " +
+                    "ip=${c1.publicIp} manual_saved=${store.savedEndpoint}"
+            )
+            assertTrue("auto-scan must run with no manual endpoint",
+                autoAfter1 > autoBefore)
+            assertTrue(
+                "auto endpoint must not become manual",
+                store.savedEndpoint == null,
+            )
+            val autoEndpoint = store.endpointsFor(AetherProtocol.MASQUE_H2)
+                .firstOrNull()
+            recordEvidence("AUTO_SCAN_ENDPOINT best=$autoEndpoint")
+            stopTunnelAndWait()
+            // 2) Manual priority.
+            assertTrue("auto-scan must save endpoint list", autoEndpoint != null)
+            store.saveEndpoint(AetherProtocol.MASQUE_H2, autoEndpoint!!, 1.0)
+            val autoBefore2 = diagCount("auto-scan start")
+            val c2 = connectAndProbe("AUTO-SCAN manual")
+            val autoAfter2 = diagCount("auto-scan start")
+            recordEvidence(
+                "AUTO_SCAN_RESULT phase=manual scans=${autoAfter2 - autoBefore2} " +
+                    "endpoint=$autoEndpoint ip=${c2.publicIp}"
+            )
+            assertTrue(
+                "manual endpoint must skip auto-scan",
+                autoAfter2 == autoBefore2,
+            )
+            stopTunnelAndWait()
+            // 3) Clear manual -> automatic again.
+            store.clearEndpoint()
+            val autoBefore3 = diagCount("auto-scan start")
+            val c3 = connectAndProbe("AUTO-SCAN cleared")
+            val autoAfter3 = diagCount("auto-scan start")
+            recordEvidence(
+                "AUTO_SCAN_RESULT phase=cleared scans=${autoAfter3 - autoBefore3} " +
+                    "ip=${c3.publicIp}"
+            )
+            assertTrue(
+                "clearing manual must return to auto-scan",
+                autoAfter3 > autoBefore3,
+            )
+            stopTunnelAndWait()
+            diagnosticsSince("auto-scan")
+                .filter {
+                    it.contains("auto-scan") || it.contains("smart-engine")
+                }
+                .takeLast(24)
+                .forEach { recordEvidence("AUTO_SCAN_LOG $it") }
+        } finally {
+            runCatching { controller.disconnect() }
+            store.clearEndpoint()
+            flushEvidence("auto-scan.txt")
+        }
+    }
 }

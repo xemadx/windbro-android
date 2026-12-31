@@ -529,6 +529,22 @@ class WindBroUiTest {
             .performClick()
         composeRule.waitForIdle()
         screenshot("01c-protocol-wireguard-selected")
+        // beta.15: strong WireGuard switch + auto-scan hint show
+        // for WireGuard, default ON, toggles both ways.
+        composeRule.onNodeWithTag("wg_strong_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("wg_strong_switch").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("auto_scan_hint").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("01d-wg-strong-switch")
+        composeRule.onNodeWithTag("wg_strong_switch").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("wg_strong_switch").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        screenshot("01e-wg-strong-back-on")
         // Scanner lives in the shared Settings.
         composeRule.onNodeWithTag("settings_button").performClick()
         composeRule.waitForIdle()
