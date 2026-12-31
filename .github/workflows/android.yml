@@ -147,7 +147,7 @@ jobs:
             grep -qi "$EXPECTED_CERT" /tmp/apksigner.txt
             "$BT/aapt2" dump badging "$apk" | tee /tmp/badging.txt
             grep -q "package: name='app.windbro' versionCode='20016' versionName='2.0.0-beta.16'" /tmp/badging.txt
-            grep -q "sdkVersion:'26'" /tmp/badging.txt
+            grep -q "minSdkVersion:'26'" /tmp/badging.txt
             grep -q "targetSdkVersion:'35'" /tmp/badging.txt
             "$BT/zipalign" -c -v 4 "$apk" | tail -3
           done
