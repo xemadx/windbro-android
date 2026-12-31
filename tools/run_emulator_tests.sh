@@ -72,7 +72,7 @@ APK=app/build/outputs/apk/release/app-x86_64-release.apk
 APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
 if [ -n "$APKSIGNER" ]; then
   "$APKSIGNER" sign --ks /tmp/badban.p12 --ks-pass env:KEYSTORE_PASSWORD \
-    --ks-key-alias badban --v1-signing-enabled true --v2-signing-enabled true \
+    --ks-key-alias badban --min-sdk-version 21 --v1-signing-enabled true --v2-signing-enabled true \
     --v3-signing-enabled true --v4-signing-enabled false --out "$APK.signed" "$APK" || exit 1
   mv "$APK.signed" "$APK"
   "$APKSIGNER" verify --verbose --print-certs "$APK" || exit 1
