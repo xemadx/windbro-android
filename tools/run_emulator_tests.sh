@@ -71,11 +71,11 @@ APK=app/build/outputs/apk/release/app-x86_64-release.apk
 # Match the published release signing exactly: v1+v2+v3, same key.
 APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)"
 if [ -n "$APKSIGNER" ]; then
-  "$APKSIGNER" sign --ks /tmp/badban.p12 --ks-pass env:KEYSTORE_PASSWORD \
-    --ks-key-alias badban --min-sdk-version 21 --v1-signing-enabled true --v2-signing-enabled true \
+  "$APKSIGNER" sign --min-sdk-version 21 --ks /tmp/badban.p12 --ks-pass env:KEYSTORE_PASSWORD \
+    --ks-key-alias badban --v1-signing-enabled true --v2-signing-enabled true \
     --v3-signing-enabled true --v4-signing-enabled false --out "$APK.signed" "$APK" || exit 1
   mv "$APK.signed" "$APK"
-  "$APKSIGNER" verify --verbose --print-certs "$APK" || exit 1
+  "$APKSIGNER" verify --min-sdk-version 21 --verbose --print-certs "$APK" || exit 1
 fi
 
 launch_app() {
