@@ -85,7 +85,10 @@ class WindBroUiTest {
     }
 
     private fun openWindscribeTab() {
-        composeRule.onNodeWithTag("tab_windscribe").performClick()
+        // The tab bar can be scrolled off-screen (protocol list);
+        // scroll it back into view before tapping.
+        composeRule.onNodeWithTag("tab_windscribe").performScrollTo()
+            .performClick()
         composeRule.waitForIdle()
     }
 

@@ -681,9 +681,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
      *  [destHost]:[destPort]; returns the connected socket. */
     private fun socksConnect(
         socksPort: Int, destHost: String, destPort: Int, timeoutMs: Int,
+        opened: MutableList<java.net.Socket>? = null,
     ): java.net.Socket {
         val socket = java.net.Socket()
         probeSockets += socket
+        opened?.add(socket)
         try {
             socket.connect(java.net.InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
             socket.soTimeout = timeoutMs
@@ -754,16 +756,30 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         val startedNs = System.nanoTime()
         fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
         val opened = mutableListOf<java.net.Socket>()
+        // Hard overall deadline: per-read soTimeout alone can be
+        // defeated by a peer trickling bytes (seen in CI when the
+        // mock was unreachable inside WARP and something answered
+        // slowly). Closing the sockets unblocks every read.
+        val deadline = Thread {
+            try {
+                Thread.sleep(25_000)
+                opened.forEach { runCatching { it.close() } }
+            } catch (_: InterruptedException) {
+            }
+        }.apply { isDaemon = true; start() }
         return try {
             val factory = javax.net.ssl.SSLSocketFactory.getDefault()
                 as javax.net.ssl.SSLSocketFactory
+            // Destination is the resolved Windscribe IPv4 even in
+            // test mode: the CI mock is a public endpoint reached
+            // through WARP, never the emulator loopback.
             val raw = socksConnect(
                 socksPort,
-                if (testMode) "127.0.0.1" else host.ipv4,
+                host.ipv4,
                 if (testMode) pending.testProxyPort else 443,
                 8_000,
+                opened,
             )
-            opened += raw
             val proxySocket: java.net.Socket = if (testMode) {
                 raw
             } else {
@@ -825,6 +841,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     Redact.text(e.message ?: "").take(120),
             )
         } finally {
+            deadline.interrupt()
             opened.forEach { socket ->
                 probeSockets -= socket
                 runCatching { socket.close() }

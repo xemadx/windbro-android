@@ -67,6 +67,8 @@ class TunnelTrafficTest {
         wgStrong: Boolean = true,
         wgEndpoints: String? = null,
         attempts: String? = null,
+        mockIp: String? = null,
+        mockPort: Int = 0,
     ) {
         context.sendBroadcast(
             Intent("app.windbro.TEST_TUNNEL_START")
@@ -82,6 +84,8 @@ class TunnelTrafficTest {
                 .putExtra("wg_strong", wgStrong)
                 .putExtra("wg_endpoints", wgEndpoints)
                 .putExtra("attempts", attempts)
+                .putExtra("mock_ip", mockIp)
+                .putExtra("mock_port", mockPort)
         )
     }
 
@@ -619,7 +623,23 @@ class TunnelTrafficTest {
     @Test fun reverseAetherThenWindscribeTrafficFlows() {
         val marker = "reverse-start-${System.nanoTime()}"
         android.util.Log.i("BadbanTest", marker)
-        startTunnel(mode = "aether_windscribe")
+        // Public CI mock endpoint written by run_emulator_tests.sh
+        // (bore tunnel to the runner mock). The Windscribe leg is
+        // dialed through WARP, so loopback cannot work here.
+        val endpoint = shell("cat /sdcard/Download/reverse-mock.txt")
+            .trim().split(Regex("\\s+"))
+        assertTrue(
+            "reverse mock endpoint file missing/invalid: $endpoint",
+            endpoint.size == 2 && endpoint[1].toIntOrNull() != null,
+        )
+        recordEvidence(
+            "REVERSE_RESULT mock=${endpoint[0]}:${endpoint[1]}"
+        )
+        startTunnel(
+            mode = "aether_windscribe",
+            mockIp = endpoint[0],
+            mockPort = endpoint[1].toInt(),
+        )
         val connected = waitConnected(300_000)
         assertTrue(
             "expected reverse mode, got mode=${connected.mode} " +

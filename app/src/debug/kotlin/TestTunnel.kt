@@ -264,7 +264,16 @@ class TestTunnelReceiver : BroadcastReceiver() {
                 }
                 MockProxy.blockCloudflare =
                     intent.getBooleanExtra(EXTRA_BLOCK_AETHER, false)
-                val port = MockProxy.start()
+                // Reverse test: public CI mock endpoint (reached
+                // through WARP), not the local loopback mock.
+                val mockIp = intent.getStringExtra("mock_ip")
+                    ?.takeIf { it.matches(Regex("""\d+\.\d+\.\d+\.\d+""")) }
+                val mockPort = intent.getIntExtra("mock_port", 0)
+                val port = if (mockIp != null && mockPort > 0) {
+                    mockPort
+                } else {
+                    MockProxy.start()
+                }
                 PendingConfig.put(
                     PendingConfig.Config(
                         centerKey = if (mode == TunnelMode.AETHER_ONLY) {
@@ -289,7 +298,7 @@ class TestTunnelReceiver : BroadcastReceiver() {
                         },
                         allowLan = false,
                         mode = mode,
-                        testProxyIp = "127.0.0.1",
+                        testProxyIp = mockIp ?: "127.0.0.1",
                         testProxyPort = port,
                         testAetherDeadlineMs =
                             intent.getLongExtra(EXTRA_AETHER_DEADLINE_MS, 0L),

@@ -43,8 +43,53 @@ adb install -r trafficprobe/build/outputs/apk/debug/trafficprobe-debug.apk || ex
 adb shell appops set app.windbro ACTIVATE_VPN allow || true
 adb shell appops get app.windbro ACTIVATE_VPN || true
 
+# --- beta.17 reverse test: public mock Windscribe endpoint.
+# The reverse chain dials Windscribe THROUGH WARP, so the mock
+# must be reachable from the internet: run it on this runner and
+# expose raw TCP via a pinggy SSH tunnel. The
+# endpoint IP:port is pushed to the emulator for the test.
+openssl req -x509 -newkey rsa:2048 -keyout /tmp/mock-key.pem \
+  -out /tmp/mock-cert.pem -days 2 -nodes \
+  -subj "/CN=example.test" \
+  -addext "subjectAltName=DNS:*.example.test,DNS:example.test" \
+  >/dev/null 2>&1 || exit 1
+python3 tools/mock_connect_proxy.py 18080 /tmp/mock-cert.pem \
+  /tmp/mock-key.pem > screenshots/reverse-mock.log 2>&1 &
+MOCK_PID=$!
+# Raw-TCP public tunnel via pinggy SSH (free, 60 min; the suite
+# takes ~11). bore.pub was unreachable from the dev VM, pinggy
+# verified working there.
+ssh -o StrictHostKeyChecking=no -o ServerAliveInterval=15 \
+  -o ExitOnForwardFailure=yes -p 443 -R0:127.0.0.1:18080 \
+  tcp@free.pinggy.io > /tmp/pinggy.log 2>&1 &
+BORE_PID=$!
+BORE_HOST=""; BORE_PORT=""
+for i in $(seq 1 30); do
+  LINE=$(grep -oE "tcp://[^:[:space:]]+:[0-9]+" /tmp/pinggy.log | head -1)
+  if [ -n "$LINE" ]; then
+    BORE_HOST=$(echo "$LINE" | sed -E 's|tcp://([^:]+):[0-9]+|\1|')
+    BORE_PORT=$(echo "$LINE" | sed -E 's|.*:([0-9]+)|\1|')
+    break
+  fi
+  sleep 2
+done
+cat /tmp/pinggy.log
+if [ -z "$BORE_PORT" ]; then echo "pinggy tunnel failed"; exit 1; fi
+BORE_IP=$(getent ahostsv4 "$BORE_HOST" | awk '{print $1}' | head -1)
+if [ -z "$BORE_IP" ]; then echo "pinggy host resolve failed"; exit 1; fi
+echo "reverse mock endpoint: $BORE_IP:$BORE_PORT"
+# Prove the public endpoint answers as a CONNECT proxy before tests.
+curl -sk --max-time 20 -x "http://testuser:testpass@$BORE_IP:$BORE_PORT" \
+  https://probe.example.test/ | grep -q "BADBAN-TUNNEL-OK" || {
+  echo "public mock proxy self-check FAILED"; cat screenshots/reverse-mock.log; exit 1; }
+echo "public mock proxy self-check OK"
+echo "$BORE_IP $BORE_PORT" > /tmp/reverse-mock.txt
+adb push /tmp/reverse-mock.txt /sdcard/Download/reverse-mock.txt || exit 1
+
 gradle :app:connectedDebugAndroidTest --stacktrace
 TEST_STATUS=$?
+kill $BORE_PID $MOCK_PID 2>/dev/null || true
+cat screenshots/reverse-mock.log || true
 adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"
 for f in $(adb shell ls /sdcard/Download/protocol-*.txt /sdcard/Download/wg-strong.txt /sdcard/Download/smart-engine.txt /sdcard/Download/auto-scan.txt /sdcard/Download/reverse.txt 2>/dev/null); do adb pull "$f" screenshots/ || true; done
 cat screenshots/protocol-*.txt screenshots/wg-strong.txt screenshots/smart-engine.txt screenshots/auto-scan.txt screenshots/reverse.txt || echo "no protocol results pulled"
