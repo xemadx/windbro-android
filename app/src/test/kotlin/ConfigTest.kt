@@ -174,6 +174,62 @@ class ConfigTest {
         }
     }
 
+    @Test fun reverseCombinedConfigAetherFirstWindscribeExit() {
+        val config = SingBoxConfig.build(
+            listOf(host("ams-001.windscribe.com")),
+            creds, allowLan = false,
+            logPath = "/data/engine.log", cachePath = "/data/cache.db",
+            aetherSocksPort = 1819, reverseCombined = true,
+        )
+        val text = config.toString()
+        assertEquals("proxy", config.getJSONObject("route").getString("final"))
+        assertFalse(config.getJSONObject("route").getBoolean("auto_detect_interface"))
+        val tun = config.getJSONArray("inbounds").getJSONObject(0)
+        assertEquals("gvisor", tun.getString("stack"))
+        assertEquals(1400, tun.getInt("mtu"))
+        val outbounds = config.getJSONArray("outbounds").let { arr ->
+            (0 until arr.length()).map { arr.getJSONObject(it) }
+        }
+        // Aether leg: SOCKS5 to the local Aether process.
+        val socks = outbounds.filter { it.getString("type") == "socks" }
+        assertEquals(1, socks.size)
+        assertEquals("aether", socks[0].getString("tag"))
+        assertEquals("127.0.0.1", socks[0].getString("server"))
+        assertEquals(1819, socks[0].getInt("server_port"))
+        // Windscribe leg on top: http proxy detouring through
+        // Aether, so the final exit is Windscribe.
+        val http = outbounds.filter { it.getString("type") == "http" }
+        assertEquals(1, http.size)
+        assertEquals("proxy", http[0].getString("tag"))
+        assertEquals("aether", http[0].getString("detour"))
+        assertEquals(443, http[0].getInt("server_port"))
+        assertTrue(http[0].getJSONObject("tls").getBoolean("enabled"))
+        assertEquals(
+            "ams-001.windscribe.com",
+            http[0].getJSONObject("tls").getString("server_name"),
+        )
+        // Final leg is TCP-only http: UDP honestly rejected,
+        // DNS hijack + fake-IP stay, no urltest.
+        assertTrue(text.contains("\"network\":\"udp\""))
+        assertTrue(text.contains("hijack-dns"))
+        assertTrue(text.contains("fakeip"))
+        assertFalse(text.contains("urltest"))
+        // Reverse without the Aether socks port, or hostile host,
+        // is rejected.
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                listOf(host("ams-001.windscribe.com")), creds, false,
+                "/l", "/c", reverseCombined = true,
+            )
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SingBoxConfig.build(
+                listOf(host("evil.example.com")), creds, false, "/l", "/c",
+                aetherSocksPort = 1819, reverseCombined = true,
+            )
+        }
+    }
+
     @Test fun ipv4Validation() {
         assertTrue(SingBoxConfig.isIpv4("203.0.113.10"))
         assertFalse(SingBoxConfig.isIpv4("999.1.1.1"))

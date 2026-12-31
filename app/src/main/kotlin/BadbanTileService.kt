@@ -58,18 +58,28 @@ class BadbanTileService : TileService() {
                 // credentials load in the background, cancellable by a
                 // second tap (disconnect) via the epoch guard.
                 if (store.activeTab == ClientTab.AETHER) {
+                    // Reverse combination on: the tile connects the
+                    // same chain as the app (Aether first, then
+                    // Windscribe) when account + server exist.
+                    val reverse = store.aetherCombinedWindscribe &&
+                        store.loadSession() != null &&
+                        store.loadSelected() != null
+                    val key = if (reverse) {
+                        store.loadSelected()!!.key
+                    } else {
+                        AETHER_CENTER_KEY
+                    }
+                    val mode = if (reverse) {
+                        TunnelMode.AETHER_WINDSCRIBE
+                    } else {
+                        TunnelMode.AETHER_ONLY
+                    }
                     TunnelBus.beginAttempt()
                     if (!TunnelBus.transition(
-                            ConnectionState.Connecting(
-                                AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY,
-                            )
+                            ConnectionState.Connecting(key, mode)
                         )
                     ) {
-                        TunnelBus.force(
-                            ConnectionState.Connecting(
-                                AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY,
-                            )
-                        )
+                        TunnelBus.force(ConnectionState.Connecting(key, mode))
                     }
                 } else {
                     val selected = store.loadSelected()
@@ -169,6 +179,31 @@ object TileConnector {
         // The tile connects whichever tab is active: Aether needs no
         // account; Windscribe uses the stored session + last server.
         if (store.activeTab == ClientTab.AETHER) {
+            val session = store.loadSession()
+            val selected = store.loadSelected()
+            if (store.aetherCombinedWindscribe &&
+                session != null && selected != null
+            ) {
+                val epoch = TunnelBus.currentEpoch()
+                try {
+                    val creds = RealRepository().getCredentials(session.authHash)
+                    if (!TunnelBus.isCurrent(epoch)) return
+                    RealTunnelController(context).connectAetherWindscribe(
+                        selected, creds, store.allowLan,
+                    )
+                } catch (e: Exception) {
+                    if (TunnelBus.isCurrent(epoch)) {
+                        TunnelBus.force(
+                            ConnectionState.Failed(
+                                selected.key,
+                                ErrorClassifier.friendly(e, store.language),
+                                TunnelMode.AETHER_WINDSCRIBE,
+                            )
+                        )
+                    }
+                }
+                return
+            }
             RealTunnelController(context).connectAether(store.allowLan)
             return
         }

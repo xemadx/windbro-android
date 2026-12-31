@@ -116,6 +116,11 @@ data class Strings(
     val wgStrongTitle: String,
     val wgStrongDesc: String,
     val autoScanHint: String,
+    // beta.17: reverse combination in the Aether tab
+    val reverseCombinedMode: String,
+    val reverseCombinedHint: String,
+    val reverseCombinedOffHint: String,
+    val tcpOnlyChip: String,
 )
 
 val FaStrings = Strings(
@@ -230,6 +235,10 @@ val FaStrings = Strings(
     scanModeHint = "turbo سریع‌ترین است؛ ironclad کندترین و مطمئن‌ترین (تونل واقعی باز می‌کند و درخواست واقعی می‌فرستد).",
     wgStrongTitle = "وایرگارد قوی",
     wgStrongDesc = "خودش ترکیب‌های مبهم‌سازی (gfw و aggressive)، اندپوینت‌های اسکن‌شده و پورت‌های جایگزین مثل ۴۵۰۰ را یکی‌یکی تست می‌کند تا وصل شود؛ ترکیب برنده برای همین شبکه ذخیره می‌شود. روی شبکه‌ای که UDP وایرگارد را کامل می‌بندد ممکن است باز هم وصل نشود؛ آن‌وقت MASQUE HTTP/2 مطمئن‌تر است.",
+    reverseCombinedMode = "ترکیب با Windscribe",
+    reverseCombinedHint = "روشن: اول Aether با پروتکل انتخابی وصل می‌شود، بعد Windscribe روی آن سوار می‌شود و خروجی نهایی، IP ویندسکرایب است. سرور انتخابی تب Windscribe استفاده می‌شود؛ این حالت فقط TCP است و UDP کار نمی‌کند.",
+    reverseCombinedOffHint = "خاموش: فقط Aether و خروجی WARP. روشنش کن تا بعد از Aether، Windscribe هم روی آن وصل شود و خروجی نهایی ویندسکرایب باشد.",
+    tcpOnlyChip = "فقط TCP",
     autoScanHint = "مبهم‌سازی هوشمند خودکار است و چیزی را دستی تنظیم نمی‌کنی: اگر اندپوینت دستی انتخاب نکرده باشی، هنگام اتصال خودش اسکن می‌کند و به بهترین اندپوینت وصل می‌شود. اندپوینت دستی همیشه اولویت دارد و اسکن خودکار انجام نمی‌شود؛ اگر پاکش کنی، دوباره خودکار می‌شود.",
 )
 
@@ -345,6 +354,10 @@ val EnStrings = Strings(
     scanModeHint = "turbo is fastest; ironclad is slowest and most certain (opens a real tunnel and sends a real request).",
     wgStrongTitle = "Strong WireGuard",
     wgStrongDesc = "Automatically tests obfuscation combos (gfw and aggressive), scanned endpoints and alternative ports like 4500 until it connects; the winning combo is saved for this network. On a network that fully blocks WireGuard UDP it may still not connect; MASQUE HTTP/2 is more reliable then.",
+    reverseCombinedMode = "Combine with Windscribe",
+    reverseCombinedHint = "On: Aether connects first with the selected protocol, then Windscribe rides on top of it and the final exit is the Windscribe IP. Uses the server selected on the Windscribe tab; TCP only, UDP does not work in this mode.",
+    reverseCombinedOffHint = "Off: Aether only, WARP exit. Turn it on to connect Windscribe on top of Aether, with a Windscribe final exit.",
+    tcpOnlyChip = "TCP only",
     autoScanHint = "Smart obfuscation is fully automatic, nothing to configure: with no manual endpoint saved, connecting auto-scans and uses the best endpoint. A manual endpoint always has priority and no auto-scan runs; clear it to return to automatic.",
 )
 

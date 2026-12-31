@@ -8,7 +8,15 @@ enum class ClientTab { AETHER, WINDSCRIBE }
  *  WINDSCRIBE_TCP is the classic TCP-only proxy tunnel;
  *  WINDSCRIBE_AETHER carries Aether/WARP through the Windscribe
  *  proxy so UDP works with a Windscribe exit path. */
-enum class TunnelMode { AETHER_ONLY, WINDSCRIBE_TCP, WINDSCRIBE_AETHER }
+enum class TunnelMode {
+    AETHER_ONLY, WINDSCRIBE_TCP, WINDSCRIBE_AETHER,
+    /** beta.17 reverse chain (Aether tab): Aether first with the
+     *  selected protocol, then the Windscribe HTTPS proxy on top
+     *  of it; the final exit is Windscribe. Mirror image of
+     *  WINDSCRIBE_AETHER. Only offered after a Windscribe account
+     *  is signed in. */
+    AETHER_WINDSCRIBE,
+}
 
 /** Connection state machine. "Connected" is only reachable through
  *  Probing with a verified public IP — never straight from engine start. */

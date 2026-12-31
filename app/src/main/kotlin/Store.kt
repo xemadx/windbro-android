@@ -159,6 +159,17 @@ class Store(context: Context) {
 
     /** Last Aether failure (center + time) for the fallback
      *  cooldown; non-sensitive. */
+    /** beta.17 reverse combination (Aether tab): Aether first,
+     *  then Windscribe on top, final exit Windscribe. Default OFF
+     *  so existing Aether-only behaviour is unchanged; the switch
+     *  only appears in the Aether tab after a Windscribe account
+     *  is signed in. */
+    var aetherCombinedWindscribe: Boolean
+        get() = prefs.getBoolean(KEY_AETHER_WINDSCRIBE, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AETHER_WINDSCRIBE, value).apply()
+        }
+
     var aetherFailureAtMs: Long
         get() = prefs.getLong(KEY_AETHER_FAIL_AT, 0L)
         private set(value) { prefs.edit().putLong(KEY_AETHER_FAIL_AT, value).apply() }
@@ -369,6 +380,7 @@ class Store(context: Context) {
         private const val KEY_LANG = "lang"
         private const val KEY_ALLOW_LAN = "allow_lan"
         private const val KEY_AETHER = "aether_enabled"
+        private const val KEY_AETHER_WINDSCRIBE = "aether_windscribe_combined"
         private const val KEY_ACTIVE_TAB = "active_tab"
         private const val KEY_AETHER_FAIL_AT = "aether_fail_at"
         private const val KEY_AETHER_FAIL_CENTER = "aether_fail_center"

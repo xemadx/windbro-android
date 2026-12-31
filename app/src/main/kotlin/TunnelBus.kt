@@ -62,6 +62,12 @@ interface TunnelController {
     fun connectWindscribe(
         center: DataCenter, creds: ProxyCreds, allowLan: Boolean, combined: Boolean,
     )
+    /** Aether tab reverse combination (beta.17): Aether first with
+     *  the selected protocol, then Windscribe on top; final exit
+     *  is Windscribe. Only reachable with a signed-in account. */
+    fun connectAetherWindscribe(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean,
+    )
     fun disconnect()
 }
 
@@ -85,6 +91,10 @@ class FakeTunnelController(
         if (combined) TunnelMode.WINDSCRIBE_AETHER else TunnelMode.WINDSCRIBE_TCP,
     )
 
+    override fun connectAetherWindscribe(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean,
+    ) = startFake(center.key, TunnelMode.AETHER_WINDSCRIBE)
+
     private fun startFake(centerKey: String, mode: TunnelMode) {
         val epoch = TunnelBus.beginAttempt()
         if (!TunnelBus.transition(ConnectionState.Connecting(centerKey, mode))) {
@@ -99,6 +109,8 @@ class FakeTunnelController(
             TunnelBus.transition(
                 ConnectionState.Connected(
                     centerKey, probeIp, System.currentTimeMillis(),
+                    // viaAether = an Aether leg is in the chain;
+                    // the exit label comes from the mode itself.
                     viaAether = mode != TunnelMode.WINDSCRIBE_TCP,
                     mode = mode,
                 )

@@ -26,6 +26,9 @@ data class UiState(
     val recent: List<String> = emptyList(),
     val allowLan: Boolean = false,
     val windscribeCombined: Boolean = true,
+    /** beta.17 reverse combination switch (Aether tab, only shown
+     *  after a Windscribe account is signed in). Default off. */
+    val aetherCombinedWindscribe: Boolean = false,
     val loadingServers: Boolean = false,
     val pinging: Boolean = false,
     val loggingIn: Boolean = false,
@@ -64,6 +67,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             recent = store.recent,
             allowLan = store.allowLan,
             windscribeCombined = store.windscribeCombined,
+            aetherCombinedWindscribe = store.aetherCombinedWindscribe,
             selectedKey = store.loadSelected()?.key,
             aetherProtocol = store.aetherProtocol,
             scanMode = store.aetherScanMode,
@@ -114,6 +118,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun setWindscribeCombined(enabled: Boolean) {
         store.windscribeCombined = enabled
         _state.update { it.copy(windscribeCombined = enabled) }
+    }
+
+    /** Reverse combination switch (beta.17): Aether first, then
+     *  Windscribe on top. Persisted; applies to the next Aether-tab
+     *  connect and never touches a live tunnel. */
+    fun setAetherCombinedWindscribe(enabled: Boolean) {
+        if (!fakeMode) store.aetherCombinedWindscribe = enabled
+        _state.update { it.copy(aetherCombinedWindscribe = enabled) }
     }
 
     /** Pick the Aether protocol (beta.14). Persisted; the next
@@ -559,6 +571,58 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
         // The tab you are on is the client that connects.
         if (state.tab == ClientTab.AETHER) {
+            // Reverse combination (beta.17): only when the switch
+            // is on AND a Windscribe account is signed in with a
+            // selected server. Aether connects first with the
+            // selected protocol, then Windscribe rides on top;
+            // final exit is Windscribe. Without an account the
+            // switch is not even shown and this path is unreachable.
+            val reverseCenter = state.selected
+            val reverseSession = state.session
+            if (state.aetherCombinedWindscribe &&
+                reverseCenter != null && reverseSession != null
+            ) {
+                if (needsPermission) return true
+                val epoch = TunnelBus.beginAttempt()
+                if (!TunnelBus.transition(
+                        ConnectionState.Connecting(
+                            reverseCenter.key, TunnelMode.AETHER_WINDSCRIBE,
+                        )
+                    )
+                ) {
+                    TunnelBus.force(
+                        ConnectionState.Connecting(
+                            reverseCenter.key, TunnelMode.AETHER_WINDSCRIBE,
+                        )
+                    )
+                }
+                connectJob?.cancel()
+                connectJob = viewModelScope.launch {
+                    try {
+                        val creds = repository.getCredentials(reverseSession.authHash)
+                        if (!TunnelBus.isCurrent(epoch)) return@launch
+                        tunnel.connectAetherWindscribe(
+                            reverseCenter, creds, state.allowLan,
+                        )
+                        val recent = (listOf(reverseCenter.key) + state.recent)
+                            .distinct().take(8)
+                        store.recent = recent
+                        if (!fakeMode) store.saveSelected(reverseCenter)
+                        _state.update { it.copy(recent = recent, error = null) }
+                    } catch (e: Exception) {
+                        if (TunnelBus.isCurrent(epoch)) {
+                            TunnelBus.force(
+                                ConnectionState.Failed(
+                                    reverseCenter.key, friendlyError(e),
+                                    TunnelMode.AETHER_WINDSCRIBE,
+                                )
+                            )
+                        }
+                    }
+                }
+                _state.update { it.copy(error = null) }
+                return false
+            }
             if (needsPermission) return true
             val epoch = TunnelBus.beginAttempt()
             if (!TunnelBus.transition(
@@ -654,6 +718,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { repository.deleteSession(session.authHash) }
             }
             store.clearSecretsAndCaches()
+            // Reverse combination needs the account; signing out
+            // turns its switch off so it can never fire accountless.
+            store.aetherCombinedWindscribe = false
             if (windscribeActive) TunnelBus.force(ConnectionState.Disconnected)
             if (!fakeMode) store.activeTab = ClientTab.WINDSCRIBE
             _state.update {
@@ -663,6 +730,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     favorites = it.favorites,
                     allowLan = it.allowLan,
                     windscribeCombined = it.windscribeCombined,
+                    aetherCombinedWindscribe = false,
                     screen = Screen.MAIN,
                 )
             }

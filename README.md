@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.16** (versionCode 20016), branch `compose-redesign`
+- App: **2.0.0-beta.17** (versionCode 20017), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,21 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.17 — reverse combination in the Aether tab (beta)
+
+- Only after a Windscribe account is signed in, a clear
+  **"Combine with Windscribe"** switch appears in the Aether tab,
+  mirroring the Windscribe tab's combine switch. On: Aether
+  connects first with the selected protocol, then Windscribe
+  rides on top of it (sing-box `detour`), final exit IP is
+  Windscribe, TCP only in this mode. The selected Windscribe
+  server is shown on the card; failure names the leg that
+  failed, no silent fallback. Default off.
+- Emulator proof: switch absent without account, present with a
+  mock account, reverse-chain other-app traffic
+  (TUN -> Aether -> Windscribe mock, CONNECT auth marker),
+  upgrade beta.16 -> beta.17 and fresh install.
 
 ## beta.16 — install-fix release (beta)
 

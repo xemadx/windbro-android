@@ -125,6 +125,7 @@ fun WindBroApp(
     onLanguage: (String) -> Unit,
     onAllowLan: (Boolean) -> Unit,
     onWindscribeCombined: (Boolean) -> Unit,
+    onAetherCombinedWindscribe: (Boolean) -> Unit,
     onSignOut: () -> Unit,
     onTab: (ClientTab) -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
@@ -160,7 +161,8 @@ fun WindBroApp(
                 Screen.MAIN -> MainScreen(
                     state, connection, onConnectToggle, onNavigate, onRetryServers,
                     onTab, onLogin, onCaptchaSubmit, onCaptchaRefresh,
-                    onWindscribeCombined, onProtocol, onWgStrong,
+                    onWindscribeCombined, onAetherCombinedWindscribe,
+                    onProtocol, onWgStrong,
                 )
                 Screen.SERVERS -> ServersScreen(
                     state, connection, onNavigate, onSearch, onSelect,
@@ -511,6 +513,9 @@ private fun ConnectSection(
                     if (connection.fallback) " · ${strings.h3Fallback}" else ""
             TunnelMode.WINDSCRIBE_AETHER ->
                 "${strings.exitWarp} · ${strings.warpIp}: ${connection.publicIp} · ${strings.udpActive}"
+            TunnelMode.AETHER_WINDSCRIBE ->
+                "Aether → Windscribe · ${strings.exitWindscribe} · " +
+                    "${strings.publicIp}: ${connection.publicIp} · ${strings.tcpOnlyChip}"
             TunnelMode.WINDSCRIBE_TCP ->
                 if (connection.fallback) {
                     "${strings.exitWindscribe} · ${strings.publicIp}: ${connection.publicIp} · ${strings.fallbackTcp}"
@@ -536,7 +541,7 @@ private fun ConnectSection(
     // this tab; say so plainly instead of implying this tab is on.
     val mode = connectionMode(connection)
     val activeTab = when (mode) {
-        TunnelMode.AETHER_ONLY -> ClientTab.AETHER
+        TunnelMode.AETHER_ONLY, TunnelMode.AETHER_WINDSCRIBE -> ClientTab.AETHER
         TunnelMode.WINDSCRIBE_TCP, TunnelMode.WINDSCRIBE_AETHER -> ClientTab.WINDSCRIBE
         null -> null
     }
@@ -661,6 +666,7 @@ private fun MainScreen(
     onCaptchaSubmit: (Int, List<Int>, List<Int>) -> Unit,
     onCaptchaRefresh: () -> Unit,
     onWindscribeCombined: (Boolean) -> Unit,
+    onAetherCombinedWindscribe: (Boolean) -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
     onWgStrong: (Boolean) -> Unit,
 ) {
@@ -710,8 +716,8 @@ private fun MainScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     when (tab) {
                         ClientTab.AETHER -> AetherTab(
-                            state, connection, onConnectToggle, onProtocol,
-                            onWgStrong,
+                            state, connection, onConnectToggle, onNavigate,
+                            onProtocol, onWgStrong, onAetherCombinedWindscribe,
                         )
                         ClientTab.WINDSCRIBE -> WindscribeTab(
                             state, connection, onConnectToggle, onNavigate,
@@ -741,8 +747,10 @@ private fun AetherTab(
     state: UiState,
     connection: ConnectionState,
     onConnectToggle: () -> Unit,
+    onNavigate: (Screen) -> Unit,
     onProtocol: (AetherProtocol) -> Unit,
     onWgStrong: (Boolean) -> Unit,
+    onAetherCombinedWindscribe: (Boolean) -> Unit,
 ) {
     val strings = state.strings
     Row(
@@ -765,6 +773,15 @@ private fun AetherTab(
     ConnectSection(state, connection, onConnectToggle)
     Spacer(Modifier.height(18.dp))
     ProtocolSelector(state, connection, onProtocol, onWgStrong)
+    // Reverse combination (beta.17): ONLY after a Windscribe
+    // account is signed in does this switch appear in the Aether
+    // tab -- exactly like the Windscribe tab's combine switch,
+    // mirrored: Aether first, then Windscribe on top, final exit
+    // Windscribe.
+    if (state.session != null) {
+        Spacer(Modifier.height(14.dp))
+        ReverseCombinedCard(state, onNavigate, onAetherCombinedWindscribe)
+    }
     Spacer(Modifier.height(14.dp))
     Card(
         modifier = Modifier.fillMaxWidth()
@@ -797,6 +814,129 @@ private fun AetherTab(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+        }
+    }
+}
+
+/** Reverse-combination card (beta.17): the clear switch Emad
+ *  asked for, mirroring the Windscribe tab's combine card.
+ *  Shown in the Aether tab only with a signed-in account; the
+ *  selected Windscribe server is shown and tappable. */
+@Composable
+private fun ReverseCombinedCard(
+    state: UiState,
+    onNavigate: (Screen) -> Unit,
+    onAetherCombinedWindscribe: (Boolean) -> Unit,
+) {
+    val strings = state.strings
+    val selected = state.selected
+    Card(
+        modifier = Modifier.fillMaxWidth()
+            .testTag("reverse_combined_card")
+            .semantics { contentDescription = "reverse combined mode card" },
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    ) {
+        Row(
+            modifier = Modifier.padding(18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    strings.reverseCombinedMode,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (state.aetherCombinedWindscribe) {
+                        strings.reverseCombinedHint
+                    } else {
+                        strings.reverseCombinedOffHint
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Chip(
+                        if (state.aetherCombinedWindscribe) {
+                            strings.exitWindscribe
+                        } else {
+                            strings.exitWarp
+                        }
+                    )
+                    if (state.aetherCombinedWindscribe) Chip(strings.tcpOnlyChip)
+                    else Chip(strings.udpActive)
+                }
+                if (state.aetherCombinedWindscribe) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(
+                                MaterialTheme.colorScheme.surfaceVariant
+                                    .copy(alpha = 0.6f)
+                            )
+                            .clickable { onNavigate(Screen.SERVERS) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .testTag("reverse_selected_server")
+                            .semantics {
+                                contentDescription = "reverse selected server"
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (selected != null) {
+                            FlagImage(selected.countryCode)
+                            Spacer(Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${selected.countryName} · ${selected.title}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    strings.selectServer,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme
+                                        .onSurfaceVariant,
+                                )
+                            }
+                            state.pings[selected.key]?.let { ping ->
+                                Text(
+                                    "$ping ${strings.ms}",
+                                    color = pingColor(ping),
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        } else {
+                            Text(
+                                if (state.loadingServers) {
+                                    strings.loadingServers
+                                } else {
+                                    strings.noServers
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = state.aetherCombinedWindscribe,
+                onCheckedChange = onAetherCombinedWindscribe,
+                modifier = Modifier.testTag("reverse_combined_switch")
+                    .semantics {
+                        contentDescription = "reverse combined switch"
+                    },
+            )
         }
     }
 }

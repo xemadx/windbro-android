@@ -148,6 +148,10 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 connectAetherOnly(pending, gen, store)
                 return
             }
+            if (pending.mode == TunnelMode.AETHER_WINDSCRIBE) {
+                connectAetherWindscribe(pending, gen, store)
+                return
+            }
             val creds = requireNotNull(pending.creds) { "windscribe credentials missing" }
             val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
                 pending.testProxyPort > 0
@@ -471,6 +475,547 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         if (!testMode) startWatchdogAetherOnly(pending, trace.ip, sinceMs, gen)
     }
 
+
+    /**
+     * Reverse combination (beta.17, Aether tab, only with a
+     * signed-in Windscribe account): Aether connects FIRST with
+     * the exact selected protocol (auto-scan / smart engine /
+     * strong WireGuard exactly like Aether-only), THEN the
+     * Windscribe HTTPS proxy is probed THROUGH the Aether SOCKS5
+     * and sing-box detours its http outbound through that SOCKS5,
+     * so traffic goes TUN -> Aether/WARP -> Windscribe -> internet
+     * and the final exit IP is Windscribe's. Mirror image of the
+     * Windscribe-tab combined mode. No silent fallback: if either
+     * leg fails, the failure names the leg honestly.
+     */
+    private fun connectAetherWindscribe(
+        pending: PendingConfig.Config, gen: Long, store: Store,
+    ) {
+        TunnelBus.transition(
+            ConnectionState.Probing(pending.centerKey, TunnelMode.AETHER_WINDSCRIBE)
+        )
+        val fa = store.language != "en"
+        val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
+            pending.testProxyPort > 0
+        // Leg 1: Aether, exactly like the Aether-only connect.
+        val startedChain = try {
+            startAetherChain(pending, gen, store)
+        } catch (e: AetherCancelled) {
+            return
+        } catch (e: Exception) {
+            store.appendDiagnostic(
+                "reverse aether leg failed protocol=${pending.aetherProtocol.key}: " +
+                    Redact.text(e.message ?: e.javaClass.simpleName)
+            )
+            if (!TunnelBus.isCurrent(gen)) return
+            shutdown(toDisconnected = false)
+            if (TunnelBus.isCurrent(gen)) {
+                TunnelBus.force(
+                    ConnectionState.Failed(
+                        pending.centerKey,
+                        if (fa) {
+                            "ترکیب معکوس وصل نشد: اول Aether با پروتکل " +
+                                "${protocolLabel(pending.aetherProtocol, "fa")} " +
+                                "وصل نشد، پس Windscribe هم سوار نشد. " +
+                                "پروتکل دیگری را امتحان کن یا سوییچ ترکیب با " +
+                                "Windscribe را خاموش کن."
+                        } else {
+                            "Reverse combination failed: Aether " +
+                                "(${protocolLabel(pending.aetherProtocol, "en")}) " +
+                                "did not connect first, so Windscribe was " +
+                                "never layered on top. Try another protocol " +
+                                "or turn the Combine with Windscribe switch off."
+                        },
+                        TunnelMode.AETHER_WINDSCRIBE,
+                    )
+                )
+            }
+            return
+        }
+        val chain = startedChain.first
+        val warpTrace = startedChain.second
+        aetherChain = chain
+        if (!TunnelBus.isCurrent(gen)) {
+            chain.stop()
+            if (aetherChain === chain) aetherChain = null
+            return
+        }
+        store.appendDiagnostic(
+            "reverse aether leg up protocol=${pending.aetherProtocol.key} " +
+                "warp=${warpTrace.ip} loc=${warpTrace.loc ?: "?"}; " +
+                "now Windscribe on top"
+        )
+        updateProbingDetail(
+            pending, gen,
+            if (fa) {
+                "Aether وصل شد؛ حالا Windscribe روی آن وصل می‌شود…"
+            } else {
+                "Aether is up; now connecting Windscribe on top…"
+            },
+        )
+        // Leg 2: Windscribe, probed THROUGH the Aether SOCKS5.
+        val creds = pending.creds
+        val resolved = if (testMode) {
+            listOf(
+                SingBoxConfig.ResolvedHost(
+                    pending.hostnames.first(), pending.testProxyIp!!
+                )
+            )
+        } else pending.hostnames.mapNotNull { host ->
+            val valid = Validation.validateProxyHostname(host) ?: return@mapNotNull null
+            val ip = runCatching {
+                InetAddress.getAllByName(valid).first { it is Inet4Address }.hostAddress
+            }.getOrNull() ?: return@mapNotNull null
+            SingBoxConfig.ResolvedHost(valid, ip)
+        }
+        val auth = android.util.Base64.encodeToString(
+            "${creds?.username}:${creds?.password}".toByteArray(Charsets.UTF_8),
+            android.util.Base64.NO_WRAP,
+        )
+        val probes = if (creds == null) emptyList() else resolved.map { host ->
+            probeReverseOne(host, auth, chain.socksPort, pending, testMode)
+        }
+        if (!TunnelBus.isCurrent(gen)) {
+            chain.stop()
+            if (aetherChain === chain) aetherChain = null
+            return
+        }
+        val best = chooseFastest(probes)
+        if (best == null || best.publicIp == null) {
+            val reason = probes.firstOrNull { it.error != null }?.error
+                ?: "no Windscribe host answered through Aether"
+            store.appendDiagnostic(
+                "reverse windscribe leg failed through aether: $reason"
+            )
+            shutdown(toDisconnected = false)
+            if (TunnelBus.isCurrent(gen)) {
+                TunnelBus.force(
+                    ConnectionState.Failed(
+                        pending.centerKey,
+                        if (fa) {
+                            "ترکیب معکوس وصل نشد: Aether وصل شد ولی " +
+                                "Windscribe از داخل آن جواب نداد " +
+                                "(${Redact.text(reason).take(140)}). سرور " +
+                                "دیگری در تب Windscribe انتخاب کن یا " +
+                                "سوییچ ترکیب را خاموش کن."
+                        } else {
+                            "Reverse combination failed: Aether connected " +
+                                "but Windscribe did not answer through it " +
+                                "(${Redact.text(reason).take(140)}). Pick " +
+                                "another server on the Windscribe tab or " +
+                                "turn the combination switch off."
+                        },
+                        TunnelMode.AETHER_WINDSCRIBE,
+                    )
+                )
+            }
+            return
+        }
+        val chosen = best.host
+        val exitIp = best.publicIp
+        val started = runCatching {
+            if (server == null) {
+                Libbox.setup(SetupOptions().also {
+                    it.basePath = filesDir.path
+                    it.workingPath = filesDir.path
+                    it.tempPath = cacheDir.path
+                })
+                server = Libbox.newCommandServer(this, this).also { it.start() }
+            }
+            val config = SingBoxConfig.build(
+                hosts = listOf(chosen),
+                creds = creds,
+                allowLan = pending.allowLan,
+                logPath = store.engineLogFile().absolutePath,
+                cachePath = store.cacheFile().absolutePath,
+                proxyPort = if (testMode) pending.testProxyPort else 443,
+                proxyTls = !testMode,
+                aetherSocksPort = chain.socksPort,
+                reverseCombined = true,
+            )
+            server!!.startOrReloadService(config.toString(), OverrideOptions())
+        }
+        if (started.isFailure || !TunnelBus.isCurrent(gen)) {
+            runCatching { server?.closeService() }
+            chain.stop()
+            if (aetherChain === chain) aetherChain = null
+            if (!TunnelBus.isCurrent(gen)) return
+            shutdown(toDisconnected = false)
+            TunnelBus.force(
+                ConnectionState.Failed(
+                    pending.centerKey,
+                    ErrorClassifier.friendly(
+                        started.exceptionOrNull() as? Exception
+                            ?: ApiException.Network("engine start failed"),
+                        store.language,
+                    ),
+                    TunnelMode.AETHER_WINDSCRIBE,
+                )
+            )
+            return
+        }
+        store.appendDiagnostic(
+            "connected reverse aether->windscribe protocol=" +
+                "${pending.aetherProtocol.key} warp=${warpTrace.ip} " +
+                "host=${chosen.hostname} exit=$exitIp"
+        )
+        android.util.Log.i(
+            "BadbanTunnel",
+            "engine started reverse aether->windscribe host=${chosen.hostname} exit=$exitIp",
+        )
+        val sinceMs = System.currentTimeMillis()
+        TunnelBus.transition(
+            ConnectionState.Connected(
+                pending.centerKey, exitIp, sinceMs,
+                viaAether = true, fallback = false,
+                mode = TunnelMode.AETHER_WINDSCRIBE,
+            )
+        )
+        startForegroundWithNotification(pending.centerTitle)
+        if (!testMode) {
+            startWatchdogReverse(pending, chosen, auth, exitIp, sinceMs, gen)
+        }
+    }
+
+    /** SOCKS5 CONNECT through the local Aether process to
+     *  [destHost]:[destPort]; returns the connected socket. */
+    private fun socksConnect(
+        socksPort: Int, destHost: String, destPort: Int, timeoutMs: Int,
+    ): java.net.Socket {
+        val socket = java.net.Socket()
+        probeSockets += socket
+        try {
+            socket.connect(java.net.InetSocketAddress("127.0.0.1", socksPort), timeoutMs)
+            socket.soTimeout = timeoutMs
+            val out = socket.getOutputStream()
+            val input = socket.getInputStream()
+            out.write(byteArrayOf(0x05, 0x01, 0x00))
+            out.flush()
+            val greeting = ByteArray(2)
+            var read = 0
+            while (read < 2) {
+                val n = input.read(greeting, read, 2 - read)
+                check(n > 0) { "socks greeting closed" }
+                read += n
+            }
+            check(greeting[0].toInt() == 0x05 && greeting[1].toInt() == 0x00) {
+                "socks greeting refused"
+            }
+            val hostBytes = destHost.toByteArray(Charsets.US_ASCII)
+            out.write(
+                byteArrayOf(0x05, 0x01, 0x00, 0x03, hostBytes.size.toByte()) +
+                    hostBytes +
+                    byteArrayOf((destPort shr 8).toByte(), destPort.toByte())
+            )
+            out.flush()
+            val head = ByteArray(4)
+            read = 0
+            while (read < 4) {
+                val n = input.read(head, read, 4 - read)
+                check(n > 0) { "socks CONNECT closed" }
+                read += n
+            }
+            check(head[0].toInt() == 0x05 && head[1].toInt() == 0x00) {
+                "socks CONNECT refused code=${head[1].toInt() and 0xFF}"
+            }
+            val addrLen = when (head[3].toInt() and 0xFF) {
+                0x01 -> 4
+                0x04 -> 16
+                0x03 -> input.read().also { check(it >= 0) { "socks addr closed" } }
+                else -> error("socks CONNECT bad address type")
+            }
+            var remaining = addrLen + 2
+            val skip = ByteArray(remaining)
+            read = 0
+            while (read < remaining) {
+                val n = input.read(skip, read, remaining - read)
+                check(n > 0) { "socks CONNECT addr closed" }
+                read += n
+            }
+            return socket
+        } catch (e: Exception) {
+            probeSockets -= socket
+            runCatching { socket.close() }
+            throw e
+        }
+    }
+
+    /** Reverse-leg probe: through Aether SOCKS5 to the Windscribe
+     *  proxy, TLS to it, CONNECT api.ipify.org with auth, TLS to
+     *  ipify, read the exit IP. That IP is the Windscribe exit --
+     *  the exact path sing-box will use with detour=aether. */
+    private fun probeReverseOne(
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        socksPort: Int,
+        pending: PendingConfig.Config,
+        testMode: Boolean,
+    ): HostProbe {
+        val startedNs = System.nanoTime()
+        fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
+        val opened = mutableListOf<java.net.Socket>()
+        return try {
+            val factory = javax.net.ssl.SSLSocketFactory.getDefault()
+                as javax.net.ssl.SSLSocketFactory
+            val raw = socksConnect(
+                socksPort,
+                if (testMode) "127.0.0.1" else host.ipv4,
+                if (testMode) pending.testProxyPort else 443,
+                8_000,
+            )
+            opened += raw
+            val proxySocket: java.net.Socket = if (testMode) {
+                raw
+            } else {
+                val ssl = factory.createSocket(raw, host.hostname, 443, true)
+                    as javax.net.ssl.SSLSocket
+                opened += ssl; probeSockets += ssl
+                ssl.soTimeout = 8_000
+                ssl.startHandshake()
+                ssl
+            }
+            val out = proxySocket.getOutputStream()
+            out.write(
+                ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
+                    "Host: api.ipify.org:443\r\n" +
+                    "Proxy-Authorization: Basic $auth\r\n" +
+                    "Proxy-Connection: keep-alive\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            out.flush()
+            val input = proxySocket.getInputStream()
+            val header = StringBuilder()
+            var prev = 0
+            while (header.length < 8192) {
+                val b = input.read()
+                if (b < 0) break
+                header.append(b.toChar())
+                if (prev == '\r'.code && header.endsWith("\n\r\n")) break
+                prev = b
+            }
+            val statusLine = header.lineSequence().firstOrNull() ?: ""
+            if (!statusLine.contains(" 200")) {
+                return HostProbe(
+                    host, null, elapsedMs(),
+                    "${host.hostname} CONNECT through aether $statusLine",
+                )
+            }
+            val inner = factory.createSocket(proxySocket, "api.ipify.org", 443, true)
+                as javax.net.ssl.SSLSocket
+            opened += inner; probeSockets += inner
+            inner.soTimeout = 8_000
+            inner.startHandshake()
+            inner.outputStream.write(
+                ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
+                    "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
+                    .toByteArray(Charsets.US_ASCII)
+            )
+            inner.outputStream.flush()
+            val body = inner.inputStream.bufferedReader().use { it.readText() }
+                .take(4096)
+            val ip = parseProbeIp(body.substringAfter("\r\n\r\n", body))
+            HostProbe(
+                host, ip, elapsedMs(),
+                if (ip == null) "${host.hostname} bad reverse probe body" else null,
+            )
+        } catch (e: Exception) {
+            HostProbe(
+                host, null, elapsedMs(),
+                "${host.hostname} through aether ${e.javaClass.simpleName}: " +
+                    Redact.text(e.message ?: "").take(120),
+            )
+        } finally {
+            opened.forEach { socket ->
+                probeSockets -= socket
+                runCatching { socket.close() }
+            }
+        }
+    }
+
+    /** Watchdog for the reverse chain: probe the Windscribe exit
+     *  THROUGH the live Aether SOCKS5 to the same pinned host; on
+     *  confirmed death rebuild the whole chain in the same order
+     *  (Aether first, then Windscribe) with bounded backoff. */
+    private fun startWatchdogReverse(
+        pending: PendingConfig.Config,
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        initialIp: String,
+        sinceMs: Long,
+        gen: Long,
+    ) {
+        Thread {
+            val store = Store(this)
+            var currentIp = initialIp
+            var failures = 0
+            while (TunnelBus.isCurrent(gen)) {
+                if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
+                if (!TunnelBus.isCurrent(gen)) break
+                if (TunnelBus.state.value !is ConnectionState.Connected) break
+                val chain = aetherChain
+                var probeIp = if (chain != null && chain.isAlive()) {
+                    probeReverseOne(host, auth, chain.socksPort, pending, false)
+                        .publicIp
+                } else {
+                    null
+                }
+                if (probeIp == null) {
+                    failures++
+                    if (WatchdogPolicy.decide(null, currentIp, failures) ==
+                        WatchdogPolicy.Action.CONFIRM_FAILURE
+                    ) {
+                        if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
+                        if (!TunnelBus.isCurrent(gen)) break
+                        val live = aetherChain
+                        probeIp = if (live != null && live.isAlive()) {
+                            probeReverseOne(
+                                host, auth, live.socksPort, pending, false,
+                            ).publicIp
+                        } else {
+                            null
+                        }
+                        if (probeIp == null) failures++
+                    }
+                } else {
+                    failures = 0
+                }
+                when (WatchdogPolicy.decide(probeIp, currentIp, failures)) {
+                    WatchdogPolicy.Action.HEALTHY,
+                    WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
+                    WatchdogPolicy.Action.UPDATE_IP -> {
+                        val newIp = probeIp!!
+                        store.appendDiagnostic(
+                            "watchdog reverse: exit IP changed $currentIp -> $newIp"
+                        )
+                        currentIp = newIp
+                        TunnelBus.transition(
+                            ConnectionState.Connected(
+                                pending.centerKey, newIp, sinceMs,
+                                viaAether = true,
+                                mode = TunnelMode.AETHER_WINDSCRIBE,
+                            )
+                        )
+                    }
+                    WatchdogPolicy.Action.RECONNECT -> {
+                        var recovered: String? = null
+                        for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
+                            if (!TunnelBus.isCurrent(gen)) break
+                            TunnelBus.transition(
+                                ConnectionState.Reconnecting(
+                                    pending.centerKey, attempt,
+                                    TunnelMode.AETHER_WINDSCRIBE,
+                                )
+                            )
+                            store.appendDiagnostic(
+                                "watchdog reverse: reconnect attempt $attempt " +
+                                    "(aether first, then windscribe)"
+                            )
+                            runCatching { server?.closeService() }
+                            runCatching { aetherChain?.stop() }
+                            aetherChain = null
+                            if (!sleepWhileCurrent(
+                                    gen, WatchdogPolicy.backoffMs(attempt),
+                                )
+                            ) break
+                            val restarted = try {
+                                startAetherChain(
+                                    pending, gen, store,
+                                    maxAttempts = 4, allowAutoScan = false,
+                                )
+                            } catch (e: AetherCancelled) {
+                                break
+                            } catch (e: Exception) {
+                                store.appendDiagnostic(
+                                    "watchdog reverse: aether leg failed " +
+                                        "attempt=$attempt: " +
+                                        Redact.text(e.message ?: "")
+                                )
+                                null
+                            } ?: continue
+                            val newChain = restarted.first
+                            if (!TunnelBus.isCurrent(gen)) {
+                                newChain.stop()
+                                break
+                            }
+                            val probe = probeReverseOne(
+                                host, auth, newChain.socksPort, pending, false,
+                            )
+                            val ip = probe.publicIp
+                            if (ip == null) {
+                                store.appendDiagnostic(
+                                    "watchdog reverse: windscribe leg failed " +
+                                        "attempt=$attempt: ${probe.error}"
+                                )
+                                newChain.stop()
+                                continue
+                            }
+                            val started = runCatching {
+                                if (server == null) {
+                                    server = Libbox.newCommandServer(this, this)
+                                        .also { it.start() }
+                                }
+                                val config = SingBoxConfig.build(
+                                    hosts = listOf(host),
+                                    creds = pending.creds!!,
+                                    allowLan = pending.allowLan,
+                                    logPath = store.engineLogFile().absolutePath,
+                                    cachePath = store.cacheFile().absolutePath,
+                                    aetherSocksPort = newChain.socksPort,
+                                    reverseCombined = true,
+                                )
+                                server!!.startOrReloadService(
+                                    config.toString(), OverrideOptions(),
+                                )
+                                if (!TunnelBus.isCurrent(gen)) {
+                                    runCatching { server?.closeService() }
+                                    error("cancelled")
+                                }
+                            }.isSuccess
+                            if (started) {
+                                aetherChain = newChain
+                                recovered = ip
+                                store.appendDiagnostic(
+                                    "watchdog reverse: reconnected exit=$ip " +
+                                        "attempt=$attempt"
+                                )
+                                break
+                            }
+                            newChain.stop()
+                        }
+                        if (!TunnelBus.isCurrent(gen)) break
+                        if (recovered == null) {
+                            Thread { shutdown(toDisconnected = false) }
+                                .apply { isDaemon = true }.start()
+                            TunnelBus.force(
+                                ConnectionState.Failed(
+                                    pending.centerKey,
+                                    if (store.language == "en") {
+                                        "Reverse combination dropped and " +
+                                            "reconnecting failed; connect again"
+                                    } else {
+                                        "ترکیب معکوس قطع شد و اتصال مجدد " +
+                                            "هم موفق نبود؛ دوباره وصل شو"
+                                    },
+                                    TunnelMode.AETHER_WINDSCRIBE,
+                                )
+                            )
+                            break
+                        }
+                        currentIp = recovered
+                        failures = 0
+                        TunnelBus.transition(
+                            ConnectionState.Connected(
+                                pending.centerKey, recovered, sinceMs,
+                                viaAether = true,
+                                mode = TunnelMode.AETHER_WINDSCRIBE,
+                            )
+                        )
+                    }
+                }
+            }
+        }.apply { isDaemon = true; name = "badban-watchdog-reverse" }.start()
+    }
+
     /**
      * beta.15 auto-scan: when the user has NOT saved a manual
      * endpoint for this protocol, connecting first scans the
@@ -591,7 +1136,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         if (TunnelBus.state.value is ConnectionState.Probing) {
             TunnelBus.transition(
                 ConnectionState.Probing(
-                    pending.centerKey, TunnelMode.AETHER_ONLY, label,
+                    pending.centerKey, pending.mode, label,
                 )
             )
         }
@@ -1710,6 +2255,28 @@ class RealTunnelController(private val context: Context) : TunnelController {
                 allowLan = allowLan,
                 mode = if (combined) TunnelMode.WINDSCRIBE_AETHER
                 else TunnelMode.WINDSCRIBE_TCP,
+            )
+        )
+        startService()
+    }
+
+    override fun connectAetherWindscribe(
+        center: DataCenter, creds: ProxyCreds, allowLan: Boolean,
+    ) {
+        val store = Store(context)
+        val protocol = store.aetherProtocol
+        PendingConfig.put(
+            PendingConfig.Config(
+                centerKey = center.key,
+                centerTitle = "Aether → ${center.countryName} · ${center.title}",
+                hostnames = center.hosts.map { it.hostname },
+                creds = creds,
+                allowLan = allowLan,
+                mode = TunnelMode.AETHER_WINDSCRIBE,
+                aetherProtocol = protocol,
+                aetherEndpoint = store.endpointFor(protocol),
+                wgStrong = store.wgStrong,
+                wgEndpoints = store.endpointsFor(protocol),
             )
         )
         startService()

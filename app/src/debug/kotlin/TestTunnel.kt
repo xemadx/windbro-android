@@ -254,6 +254,7 @@ class TestTunnelReceiver : BroadcastReceiver() {
                 val mode = when (modeName) {
                     "aether_only" -> TunnelMode.AETHER_ONLY
                     "combined" -> TunnelMode.WINDSCRIBE_AETHER
+                    "aether_windscribe" -> TunnelMode.AETHER_WINDSCRIBE
                     "windscribe_tcp" -> TunnelMode.WINDSCRIBE_TCP
                     else -> if (intent.getBooleanExtra(EXTRA_AETHER, false)) {
                         TunnelMode.WINDSCRIBE_AETHER

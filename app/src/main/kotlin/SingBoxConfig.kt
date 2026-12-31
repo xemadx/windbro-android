@@ -81,6 +81,13 @@ object SingBoxConfig {
         // and no credentials at all; the single outbound is SOCKS5
         // to the direct Aether process.
         aetherOnly: Boolean = false,
+        // Reverse combination (beta.17, Aether tab): Aether first,
+        // then the Windscribe http proxy outbound detours through
+        // the Aether SOCKS5, so the final exit is Windscribe.
+        // Mirror image of the Windscribe-tab combined mode. The
+        // final outbound is http (TCP-only), so UDP is rejected
+        // exactly like WINDSCRIBE_TCP.
+        reverseCombined: Boolean = false,
     ): JSONObject {
         if (aetherOnly) {
             require(hosts.isEmpty()) { "aether-only takes no Windscribe host" }
@@ -95,7 +102,39 @@ object SingBoxConfig {
         }
 
         val outbounds = JSONArray()
-        if (aetherSocksPort != null) {
+        if (reverseCombined) {
+            require(!aetherOnly) { "reverse combination is not aether-only" }
+            require(aetherSocksPort != null && aetherSocksPort in 1..65535) {
+                "reverse combination requires the aether socks port"
+            }
+            val host = hosts.first()
+            val hostname = Validation.validateProxyHostname(host.hostname)
+                ?: throw IllegalArgumentException("proxy hostname is not on the allowlist")
+            require(isIpv4(host.ipv4)) { "proxy host did not resolve to IPv4" }
+            // Aether leg first: SOCKS5 to the local Aether process.
+            outbounds.put(obj(
+                "type" to "socks", "tag" to "aether",
+                "server" to "127.0.0.1", "server_port" to aetherSocksPort,
+                "version" to "5",
+                "connect_timeout" to "8s",
+                "tcp_keep_alive" to "30s",
+                "tcp_keep_alive_interval" to "10s",
+            ))
+            // Windscribe leg on top: the http proxy outbound dials
+            // through the Aether SOCKS5 (detour), so traffic goes
+            // TUN -> Aether/WARP -> Windscribe -> internet and the
+            // final exit IP is Windscribe's.
+            outbounds.put(obj(
+                "type" to "http", "tag" to "proxy",
+                "server" to host.ipv4, "server_port" to proxyPort,
+                "username" to creds!!.username, "password" to creds.password,
+                "tls" to obj("enabled" to proxyTls, "server_name" to hostname),
+                "detour" to "aether",
+                "connect_timeout" to "8s",
+                "tcp_keep_alive" to "30s",
+                "tcp_keep_alive_interval" to "10s",
+            ))
+        } else if (aetherSocksPort != null) {
             require(aetherSocksPort in 1..65535) { "invalid aether socks port" }
             if (!aetherOnly) {
                 // Still validate the pinned Windscribe host: the bridge
@@ -148,7 +187,10 @@ object SingBoxConfig {
         rules.put(obj(
             "ip_is_private" to true, "action" to "route", "outbound" to "direct"
         ))
-        if (aetherSocksPort == null) {
+        if (aetherSocksPort == null || reverseCombined) {
+            // TCP-only final outbound (plain Windscribe, or the
+            // reverse chain whose last leg is the http proxy):
+            // public UDP cannot ride it and is rejected honestly.
             rules.put(obj("network" to "udp", "action" to "reject"))
         }
 

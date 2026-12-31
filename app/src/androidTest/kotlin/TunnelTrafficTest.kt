@@ -605,6 +605,88 @@ class TunnelTrafficTest {
         )
     }
 
+    /**
+     * beta.17 reverse combination end-to-end: Aether connects
+     * FIRST (real binary, selected protocol, WARP verified),
+     * then the Windscribe leg (mock CONNECT proxy with auth) is
+     * probed THROUGH the Aether SOCKS5 and sing-box detours its
+     * http outbound through that SOCKS5. The trafficprobe other
+     * app must prove real TCP traffic flows TUN -> Aether ->
+     * Windscribe(mock) with the CONNECT authority + auth marker,
+     * and diagnostics must show both legs in order. Without this
+     * traffic proof the release does not ship.
+     */
+    @Test fun reverseAetherThenWindscribeTrafficFlows() {
+        val marker = "reverse-start-${System.nanoTime()}"
+        android.util.Log.i("BadbanTest", marker)
+        startTunnel(mode = "aether_windscribe")
+        val connected = waitConnected(300_000)
+        assertTrue(
+            "expected reverse mode, got mode=${connected.mode} " +
+                "viaAether=${connected.viaAether} ip=${connected.publicIp}",
+            connected.mode == TunnelMode.AETHER_WINDSCRIBE &&
+                connected.viaAether && !connected.fallback,
+        )
+        recordEvidence(
+            "REVERSE_RESULT connected mode=${connected.mode} " +
+                "exit=${connected.publicIp}"
+        )
+        shell("logcat -c")
+        val deadline = System.currentTimeMillis() + 180_000
+        var lastResult: String? = null
+        var flowed = false
+        while (System.currentTimeMillis() < deadline && !flowed) {
+            val host = freshHost()
+            val httpsHost = freshHost()
+            if (!launchProbe(host, httpsHost, "tcp")) {
+                lastResult = "trafficprobe app not installed/launchable"
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 45_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    lastResult = line
+                    if (line.contains("HTTP=CONNECT=") &&
+                        line.contains("CONNECT=$host:80") &&
+                        line.contains("AUTH=true") &&
+                        line.contains("CONNECT=$httpsHost:443") &&
+                        line.contains("DNS=198.")
+                    ) {
+                        recordEvidence("REVERSE_RESULT traffic-ok $line")
+                        flowed = true
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            if (!flowed) Thread.sleep(3_000)
+        }
+        // Both legs, in order, from the service diagnostics.
+        val diag = diagnosticsSince("reverse aether leg up")
+        val legUp = diag.any { it.contains("reverse aether leg up") }
+        val chainUp = diag.any {
+            it.contains("connected reverse aether->windscribe")
+        }
+        recordEvidence(
+            "REVERSE_RESULT legs aetherFirst=$legUp chainConnected=$chainUp"
+        )
+        flushEvidence("reverse.txt")
+        assertTrue(
+            "reverse diagnostics missing legs: aetherFirst=$legUp " +
+                "chainConnected=$chainUp",
+            legUp && chainUp,
+        )
+        if (!flowed) {
+            fail(
+                "reverse-chain other-app traffic did not flow within " +
+                    "180s; last probe result: $lastResult"
+            )
+        }
+    }
+
     /** beta.14: scan + scanned-endpoint connect + traffic + speed,
      *  one by one for every protocol. */
     @Test fun masqueH2ScanConnectTrafficSpeed() =

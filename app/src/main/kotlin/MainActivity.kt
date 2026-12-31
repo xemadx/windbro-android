@@ -81,6 +81,7 @@ class MainActivity : ComponentActivity() {
                     onLanguage = vm::setLanguage,
                     onAllowLan = vm::setAllowLan,
                     onWindscribeCombined = vm::setWindscribeCombined,
+                    onAetherCombinedWindscribe = vm::setAetherCombinedWindscribe,
                     onTab = vm::setTab,
                     onSignOut = vm::signOut,
                     onProtocol = vm::setAetherProtocol,

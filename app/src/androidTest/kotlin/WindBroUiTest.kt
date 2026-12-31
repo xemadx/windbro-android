@@ -113,6 +113,13 @@ class WindBroUiTest {
             .assertIsDisplayed()
         composeRule.onNodeWithTag("aether_info_card").performScrollTo()
             .assertIsDisplayed()
+        // beta.17: without a Windscribe account the reverse
+        // combination switch must NOT appear in the Aether tab.
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("reverse_combined_switch")
+            ).fetchSemanticsNodes().isEmpty()
+        )
         composeRule.onNodeWithTag("connect_button").performScrollTo()
         composeRule.onNodeWithTag("connect_button").assertIsDisplayed()
         screenshot("01-aether-tab")
@@ -596,6 +603,54 @@ class WindBroUiTest {
         screenshot("11e-scanner-blocked-connected")
         composeRule.onNodeWithTag("back_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+    }
+
+    /** beta.17 reverse combination: the switch appears in the
+     *  Aether tab ONLY after a Windscribe account is signed in;
+     *  turning it on and connecting runs Aether first, then
+     *  Windscribe on top (fake tunnel mode assertion). */
+    @Test
+    fun reverseCombinedSwitchOnlyWithAccount() {
+        launch()
+        // No account: no switch in the Aether tab.
+        composeRule.onNodeWithTag("protocol_selector").performScrollTo()
+            .assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("reverse_combined_switch")
+            ).fetchSemanticsNodes().isEmpty()
+        )
+        screenshot("01f-aether-no-account-no-reverse-switch")
+        // Sign in (mock account), then back to the Aether tab.
+        login()
+        composeRule.onNodeWithTag("tab_aether").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reverse_combined_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("reverse_combined_switch").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("01g-aether-reverse-switch-off")
+        // Turn it on: selected Windscribe server row appears.
+        composeRule.onNodeWithTag("reverse_combined_switch").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reverse_selected_server").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("01h-aether-reverse-switch-on")
+        // Connect: reverse chain mode, exit labelled Windscribe.
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        val connected = TunnelBus.state.value as ConnectionState.Connected
+        assertTrue(connected.mode == TunnelMode.AETHER_WINDSCRIBE)
+        screenshot("02c-aether-reverse-connected")
         composeRule.onNodeWithTag("connect_button").performScrollTo()
             .performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
