@@ -524,10 +524,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         )
         // Disconnect during the scan cancels the scanner process.
         val canceller = Thread {
-            while (TunnelBus.isCurrent(gen)) {
-                Thread.sleep(200)
+            try {
+                while (TunnelBus.isCurrent(gen)) {
+                    Thread.sleep(200)
+                }
+                scanner.cancel()
+            } catch (e: InterruptedException) {
+                // Scan finished first; nothing to cancel. (An
+                // uncaught interrupt here crashed the app process
+                // in CI and aborted the whole test run.)
+                return@Thread
             }
-            scanner.cancel()
         }.apply { isDaemon = true; name = "badban-autoscan-cancel" }
         canceller.start()
         val results = try {
