@@ -102,12 +102,12 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.15-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.15-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.16-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.16-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           echo "== libaether.so inside APKs (unmodified Aether v2.5.0, AGPL-3.0)"
-          unzip -l dist/Badban-2.0.0-beta.15-arm64-v8a.apk | grep libaether.so
-          unzip -l dist/Badban-2.0.0-beta.15-x86_64.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.16-arm64-v8a.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.16-x86_64.apk | grep libaether.so
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
           ls -lh
@@ -117,6 +117,29 @@ jobs:
           cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
           echo "- libbox: sing-box $SING_BOX_TAG built from source (pinned commit dd41fd809165ededc39f55d8017713cc7a223b30)" >> "$GITHUB_STEP_SUMMARY"
           echo "- aether: v2.5.0 official binary, tarball+binary SHA-256 verified (tools/fetch_aether.sh), AGPL-3.0, source https://github.com/CluvexStudio/Aether" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify release APKs (signature, identity, alignment)
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          echo "build-tools: $BT"
+          EXPECTED_CERT="4f3efe0719fe308a9698d64fad9fad755a46f2ffc2733be4b835028f944945fc"
+          for apk in dist/Badban-2.0.0-beta.16-arm64-v8a.apk dist/Badban-2.0.0-beta.16-x86_64.apk; do
+            echo "== $apk"
+            "$BT/apksigner" verify --verbose --print-certs "$apk" | tee /tmp/apksigner.txt
+            grep -qi "Verified using v1 scheme.*true" /tmp/apksigner.txt
+            grep -qi "Verified using v2 scheme.*true" /tmp/apksigner.txt
+            grep -qi "Verified using v3 scheme.*true" /tmp/apksigner.txt
+            grep -qi "$EXPECTED_CERT" /tmp/apksigner.txt
+            "$BT/aapt2" dump badging "$apk" | tee /tmp/badging.txt
+            grep -q "package: name='app.windbro' versionCode='20016' versionName='2.0.0-beta.16'" /tmp/badging.txt
+            grep -q "sdkVersion:'26'" /tmp/badging.txt
+            grep -q "targetSdkVersion:'35'" /tmp/badging.txt
+            "$BT/zipalign" -c -v 4 "$apk" | tail -3
+          done
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.16-arm64-v8a.apk | grep -q "native-code: 'arm64-v8a'"
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.16-x86_64.apk | grep -q "native-code: 'x86_64'"
+          echo "release APK verification OK: v1+v2+v3, fixed cert, package/version/sdk/abi, zipalign"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -241,4 +264,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease \
             --title "Badban Android $GITHUB_REF_NAME (beta)" \
-            --notes "Badban Android beta.15 (BETA, not final): strong WireGuard + fully automatic smart obfuscation engine + auto-scan on connect. WireGuard now has a Strong WireGuard switch (default on): it automatically tests obfuscation combos (gfw/aggressive/light/off), rotates through scanned endpoints and alternative ports (4500 first), each with a short deadline and a clear live log line naming the endpoint/combo being tried; no silent switch to another protocol, honest failure naming WireGuard and suggesting MASQUE HTTP/2. For every Aether protocol the smart engine tests combinations itself - noize profiles x TLS fragment size/delay on HTTP/2 carriers (MASQUE h2/gool/mim), opener kinds (stun/quic-v2/off) on HTTP/3 - escalating only on failure, connecting with the first combo that really works (verified WARP exit), saving the winning combo for that network+protocol so the next connect is fast, and re-searching if the winner fails. Nothing to configure manually. Auto-scan: with no manual endpoint saved, connecting auto-scans (turbo, real handshakes) and connects to the best endpoint, with the stage shown in the UI; a manually saved endpoint always has priority and no auto-scan runs; clearing it returns to automatic. --tls-verify mandatory, ECH off. CI emulator (API 34) proves: WireGuard with each booster (gfw, aggressive), endpoint rotation with a deliberately broken first endpoint, smart-engine escalation to gfw+fragment(4-8,5-15ms), auto-scan on connect / manual priority / clear-returns-to-auto through the real production path, real other-app TCP+UDP traffic in every connected case, protocol + strong-WireGuard screenshots, same fixed signing key, upgrade over the real beta.14 APK and fresh install. Verify with SHA256SUMS. Aether is the unmodified official v2.5.0 binary (AGPL-3.0, separate process, hash-verified in CI; source https://github.com/CluvexStudio/Aether). On-device test: select WireGuard (strong switch on) and connect - watch the attempt lines; then MASQUE HTTP/2 with no manual endpoint (auto-scan), save a manual endpoint in Settings and reconnect (no auto-scan), clear it and reconnect (auto again). If it fails, send a screenshot of Settings diagnostics."
+            --notes "Badban Android beta.16 (BETA): install-fix release. beta.15 failed to install on Emad's phone (App not installed) although the published APK verifies cleanly: same fixed certificate as beta.14 (SHA-256 4f3efe07...45fc), package app.windbro, versionCode 20014 -> 20015, minSdk 26, arm64-v8a, intact zip and valid v2 signature, manifest identical except version. The gap was ours: CI upgrade-tested a locally rebuilt x86_64 APK, never verified the exact published arm64 asset with apksigner/aapt2. beta.16 keeps the same fixed key and all beta.15 features (strong WireGuard, smart obfuscation, auto-scan), signs v1+v2+v3 for installer compatibility, bumps versionCode to 20016, and CI now verifies both release APKs (apksigner v1/v2/v3 + certificate fingerprint, aapt2 package/version/sdk/native-code, zipalign) and emulator-tests fresh install, upgrade beta.14 -> beta.15 -> beta.16, app launch after upgrade and fresh install, plus the full instrumented connection/traffic suite. Before installing: disconnect Badban VPN first, download the arm64 APK again, install over the existing app without uninstalling. Aether v2.5.0 unmodified separate process, AGPL-3.0, hash-verified in CI."

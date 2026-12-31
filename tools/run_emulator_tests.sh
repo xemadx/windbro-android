@@ -57,29 +57,45 @@ fi
 echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
 if [ $TEST_STATUS -ne 0 ]; then exit $TEST_STATUS; fi
 
-# --- Signed release APK: fresh install + upgrade reinstall (beta.9).
-# Regression test for "App not installed": the release APK must install
-# from zero and upgrade over itself with the fixed signing key.
+# --- Signed release APK: fresh install + upgrade chain (beta.16).
+# Regression test for "App not installed" (beta.15 on a real phone):
+# install the REAL published beta.14, upgrade to the REAL published
+# beta.15, then to this beta.16 build, launch the app, then fresh
+# install beta.16 and launch again. Every step must succeed.
 if [ -z "${BADBAN_KEYSTORE_B64:-}" ]; then echo "keystore secret missing"; exit 1; fi
 echo "$BADBAN_KEYSTORE_B64" | base64 -d > /tmp/badban.p12
 export KEYSTORE_PATH=/tmp/badban.p12
 export KEYSTORE_PASSWORD="${BADBAN_KEYSTORE_PASSWORD:-}"
 gradle :app:assembleRelease --stacktrace || exit 1
 APK=app/build/outputs/apk/release/app-x86_64-release.apk
-# Upgrade over the real previous release (beta.14) with the same
-# fixed signing key: install beta.14 first, then upgrade in place.
+
+launch_app() {
+  adb shell monkey -p app.windbro -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
+  sleep 5
+  adb shell pidof app.windbro || { echo "APP DID NOT LAUNCH"; adb logcat -d | tail -100; exit 1; }
+  adb shell dumpsys package app.windbro | grep -m1 versionCode
+  adb shell dumpsys package app.windbro | grep -m1 versionName
+}
+
 adb uninstall app.windbro || true
-curl -fL --retry 3 -o /tmp/badban-beta14.apk \
-  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.14/Badban-2.0.0-beta.14-x86_64.apk \
-  || { echo "beta.14 download failed"; exit 1; }
+for v in 14 15; do
+  curl -fL --retry 3 -o /tmp/badban-beta$v.apk \
+    https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.$v/Badban-2.0.0-beta.$v-x86_64.apk \
+    || { echo "beta.$v download failed"; exit 1; }
+done
 adb install /tmp/badban-beta14.apk || { echo "beta.14 INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-adb install -r "$APK" || { echo "UPGRADE OVER beta.14 FAILED"; exit 1; }
+adb install -r /tmp/badban-beta15.apk || { echo "UPGRADE beta.14 -> beta.15 FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-adb shell dumpsys package app.windbro | grep -m1 versionName
-echo "signed release APK upgrade over beta.14 OK"
+echo "upgrade beta.14 -> beta.15 (real published APKs) OK"
+adb install -r "$APK" || { echo "UPGRADE beta.15 -> beta.16 FAILED"; exit 1; }
+launch_app
+adb exec-out screencap -p > screenshots/15-release-beta16-after-upgrade.png || true
+echo "signed release APK upgrade chain + launch OK"
 adb uninstall app.windbro || true
 adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
-adb shell dumpsys package app.windbro | grep -m1 versionCode
+launch_app
+adb exec-out screencap -p > screenshots/16-release-beta16-fresh.png || true
 adb install -r "$APK" || { echo "UPGRADE REINSTALL FAILED"; exit 1; }
-echo "signed release APK fresh install + upgrade reinstall OK"
+launch_app
+echo "signed release APK fresh install + launch + upgrade reinstall OK"

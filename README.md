@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.15** (versionCode 20015), branch `compose-redesign`
+- App: **2.0.0-beta.16** (versionCode 20016), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,23 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.16 — install-fix release (beta)
+
+- beta.15 failed to install on a real phone ("App not installed")
+  although the published APK verifies cleanly (same fixed
+  certificate as beta.14, package `app.windbro`, versionCode
+  20014 -> 20015, minSdk 26, arm64-v8a, valid v2 signature,
+  manifest identical except version). CI had upgrade-tested a
+  locally rebuilt x86_64 APK and never verified the exact
+  published arm64 asset with apksigner/aapt2.
+- beta.16: same fixed signing key, now v1+v2+v3 signing for
+  installer compatibility, versionCode 20016, all beta.15
+  features kept. CI verifies both release APKs (apksigner
+  schemes + certificate fingerprint, aapt2 identity, zipalign)
+  and emulator-tests fresh install, the real upgrade chain
+  beta.14 -> beta.15 -> beta.16, app launch, and the full
+  connection/traffic instrumented suite.
 
 ## beta.15 — strong WireGuard + smart obfuscation engine + auto-scan (beta)
 

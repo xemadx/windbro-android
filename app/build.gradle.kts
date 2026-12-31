@@ -12,8 +12,8 @@ android {
         applicationId = "app.windbro"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20015
-        versionName = "2.0.0-beta.15"
+        versionCode = 20016
+        versionName = "2.0.0-beta.16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // ABI splits below: arm64 for real phones, x86_64 for the CI emulator.
         vectorDrawables { useSupportLibrary = true }
@@ -29,6 +29,14 @@ android {
                 keyAlias = System.getenv("KEY_ALIAS") ?: "badban"
                 keyPassword = System.getenv("KEY_PASSWORD") ?: System.getenv("KEYSTORE_PASSWORD")
             }
+            // beta.16: sign with v1+v2+v3 (same fixed certificate) for
+            // maximum package-installer compatibility. beta.14/15 were
+            // v2-only; some OEM installers handle multi-scheme APKs
+            // more reliably. v4 needs a sidecar .idsig, so it stays off.
+            enableV1Signing = true
+            enableV2Signing = true
+            enableV3Signing = true
+            enableV4Signing = false
         }
     }
 
