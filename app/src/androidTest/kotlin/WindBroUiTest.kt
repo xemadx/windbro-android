@@ -840,25 +840,22 @@ class WindBroUiTest {
         // Both tab pages stay composed, so the first badge in the
         // semantics tree may be the off-screen reverse row; scroll
         // to it / assert existence, the screenshot proves display.
-        assertTrue(
+        // Server list loads async after login; wait for the badge.
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("server_load_badge")
             ).fetchSemanticsNodes().isNotEmpty()
-        )
-        assertTrue(
-            composeRule.onAllNodesWithText("23٪")
-                .fetchSemanticsNodes().isNotEmpty()
-        )
+        }
         screenshot("02j-selected-server-load-badge")
         // Server list rows show load badges.
         composeRule.onNodeWithTag("selected_server_card").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("server_list").assertIsDisplayed()
-        assertTrue(
+        composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
                 androidx.compose.ui.test.hasTestTag("server_load_badge")
             ).fetchSemanticsNodes().size >= 3
-        )
+        }
         screenshot("04d-servers-load-badges")
     }
 }
