@@ -844,7 +844,8 @@ class WindBroUiTest {
         }
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
-                androidx.compose.ui.test.hasTestTag("server_load_badge")
+                androidx.compose.ui.test.hasTestTag("server_load_badge"),
+                useUnmergedTree = true,
             ).fetchSemanticsNodes().size >= 3
         }
         screenshot("04d-servers-load-badges")
@@ -859,7 +860,8 @@ class WindBroUiTest {
             .assertIsDisplayed()
         composeRule.waitUntil(timeoutMillis = 20_000) {
             composeRule.onAllNodes(
-                androidx.compose.ui.test.hasTestTag("server_load_badge")
+                androidx.compose.ui.test.hasTestTag("server_load_badge"),
+                useUnmergedTree = true,
             ).fetchSemanticsNodes().isNotEmpty()
         }
         screenshot("02j-selected-server-load-badge")
