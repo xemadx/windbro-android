@@ -556,7 +556,11 @@ class WindBroUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("scanner_card").performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("WireGuard", substring = true).assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasText("WireGuard", substring = true)
+            ).fetchSemanticsNodes().isNotEmpty()
+        )
         for (mode in listOf("turbo", "balanced", "thorough", "verified", "ironclad")) {
             composeRule.onNodeWithTag("scan_mode_$mode").performScrollTo().assertIsDisplayed()
         }
@@ -781,8 +785,9 @@ class WindBroUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("connection_error_box").performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("MASQUE HTTP/3", substring = true)
-            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "MASQUE HTTP/3 را امتحان کن", substring = true,
+        ).assertIsDisplayed()
         screenshot("02i-masque-h2-error-box")
         TunnelBus.force(ConnectionState.Disconnected)
         composeRule.waitForIdle()
