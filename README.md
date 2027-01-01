@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.17** (versionCode 20017), branch `compose-redesign`
+- App: **2.0.0-beta.18** (versionCode 20018), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,30 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.18 — reverse-chain fix (beta)
+
+- Root cause of the beta.17 reverse failure ("Aether alone
+  connects, with Combine on even Aether does not"): credentials
+  were fetched and the Windscribe hostname was resolved on the
+  raw network BEFORE Aether started, and the center hosts were
+  probed one by one. On a filtered network the first leg never
+  began.
+- beta.18: Aether truly connects first; credentials are fetched
+  through the Aether SOCKS5 (direct only as fallback), Windscribe
+  hosts are probed in parallel by hostname (remote DNS inside
+  WARP), the pinned host IP is resolved via DoH through Aether,
+  and the smart ladder rotates auto-scanned endpoints instead of
+  retrying one dead gateway six times. Emulator proof:
+  reverse-chain other-app traffic for all five Aether protocols,
+  DoH-through-Aether, upgrade beta.17 -> beta.18, fresh install.
+- UI fixes: «بهترین» scan badge is a horizontal pill (never
+  vertical), the manual-endpoint chip on the Aether page is a
+  compact one-liner, connecting explanations are short and boxed
+  under the button, and picking a server from the Aether reverse
+  card only sets the chain server -- the button reads
+  «اتصال ترکیبی Aether → Windscribe» and runs the reverse chain,
+  never a direct Windscribe connect.
 
 ## beta.17 — reverse combination in the Aether tab (beta)
 

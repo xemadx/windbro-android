@@ -369,7 +369,7 @@ private fun statusText(strings: Strings, connection: ConnectionState): String =
     when (connection) {
         is ConnectionState.Connected -> strings.connected
         is ConnectionState.Connecting -> strings.connecting
-        is ConnectionState.Probing -> connection.detail ?: strings.probing
+        is ConnectionState.Probing -> strings.probing
         is ConnectionState.Disconnecting -> strings.disconnecting
         is ConnectionState.Reconnecting -> strings.reconnecting
         is ConnectionState.Failed -> strings.failed
@@ -527,16 +527,56 @@ private fun ConnectSection(
         else -> if (connection is ConnectionState.Disconnected) strings.tapToConnect
         else strings.tapToDisconnect
     }
-    Spacer(Modifier.height(6.dp))
-    Text(
-        detail,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
-        else MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.testTag("connection_detail")
-            .semantics { contentDescription = "connection detail" },
-    )
+    // beta.18: while connecting, the live explanation is short,
+    // summarized and inside a chic box under the button -- never
+    // a long headline wrapping down the screen.
+    val liveDetail = (connection as? ConnectionState.Probing)?.detail
+    if (liveDetail != null) {
+        Spacer(Modifier.height(10.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.78f))
+                .border(
+                    1.dp, Color(0xFF14B8A6).copy(alpha = 0.45f),
+                    RoundedCornerShape(16.dp),
+                )
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .testTag("connection_detail_box")
+                .semantics { contentDescription = "connection detail box" },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = Color(0xFF14B8A6),
+                strokeWidth = 2.dp,
+            )
+            Spacer(Modifier.width(9.dp))
+            Text(
+                liveDetail,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.testTag("connection_detail")
+                    .semantics { contentDescription = "connection detail" },
+            )
+        }
+    } else {
+        Spacer(Modifier.height(6.dp))
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.testTag("connection_detail")
+                .semantics { contentDescription = "connection detail" },
+        )
+    }
     // A live tunnel from the other tab stays up while you look at
     // this tab; say so plainly instead of implying this tab is on.
     val mode = connectionMode(connection)
@@ -1461,9 +1501,36 @@ private fun ServersScreen(
                     }
                     // Selecting never connects by itself; this explicit
                     // button (or the power button on the main screen) does.
+                    // beta.18 context: entered from the Aether reverse
+                    // card, picking a server only sets the CHAIN
+                    // server -- the button must say (and do) the
+                    // combined Aether -> Windscribe connect, never
+                    // a direct Windscribe connect.
+                    val reverseContext = state.tab == ClientTab.AETHER &&
+                        state.aetherCombinedWindscribe && state.session != null
                     val canConnect = state.selected != null &&
                         (connection is ConnectionState.Disconnected ||
                             connection is ConnectionState.Failed)
+                    if (reverseContext) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            strings.reverseServerPickHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    Color(0xFF0D9488).copy(alpha = 0.13f)
+                                )
+                                .padding(horizontal = 14.dp, vertical = 9.dp)
+                                .testTag("reverse_server_pick_hint")
+                                .semantics {
+                                    contentDescription =
+                                        "reverse server pick hint"
+                                },
+                        )
+                    }
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = {
@@ -1486,6 +1553,7 @@ private fun ServersScreen(
                                     connection is ConnectionState.Probing ||
                                     connection is ConnectionState.Reconnecting ->
                                     strings.connecting
+                                reverseContext -> strings.reverseConnectAction
                                 state.selected != null ->
                                     "${strings.connectToServer} · ${state.selected!!.title}"
                                 else -> strings.connectAction

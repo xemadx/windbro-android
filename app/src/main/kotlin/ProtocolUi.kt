@@ -321,32 +321,56 @@ fun ProtocolSelector(
             )
             val saved = state.savedEndpoint
             if (saved != null && state.savedEndpointProtocol == state.aetherProtocol) {
-                Spacer(Modifier.height(12.dp))
+                // beta.18: compact one-line chip. The old box
+                // repeated the full saved-endpoint explanation
+                // next to the IP and grew huge on the Aether page.
+                Spacer(Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(999.dp))
                         .background(Color(0xFF0D9488).copy(alpha = 0.14f))
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
+                        .border(
+                            1.dp, Color(0xFF0D9488).copy(alpha = 0.35f),
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                         .testTag("saved_endpoint_chip")
                         .semantics { contentDescription = "saved endpoint chip" },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
                         Icons.Filled.Radar, contentDescription = null,
-                        tint = Color(0xFF14B8A6), modifier = Modifier.size(18.dp),
+                        tint = Color(0xFF14B8A6), modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(7.dp))
                     Text(
-                        "${strings.scanSavedEndpoint}: ",
+                        strings.scanSavedEndpointShort,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
                     )
+                    Spacer(Modifier.width(7.dp))
                     Text(
                         saved,
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
                     )
+                    if (state.savedEndpointRttMs > 0) {
+                        Text(
+                            "${state.savedEndpointRttMs.toInt()} ${strings.ms}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFF14B8A6),
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
                 }
             }
         }
@@ -594,44 +618,64 @@ fun ScannerCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
+                                // beta.18: endpoint on its own line
+                                // (ellipsis), badge beside the RTT
+                                // below it. The old single row let
+                                // the long IP + use button squeeze
+                                // the «بهترین» badge into vertical
+                                // stacked letters.
+                                Text(
+                                    result.endpoint,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style
+                                        .TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.height(3.dp))
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
-                                        result.endpoint,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold,
+                                        if (result.rttMs > 0) {
+                                            "${result.rttMs.toInt()} ${strings.ms}"
+                                        } else {
+                                            "—"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = when {
+                                            result.rttMs in 0.1..90.0 -> Color(0xFF14B8A6)
+                                            result.rttMs <= 200.0 -> Color(0xFFFACC15)
+                                            else -> Color(0xFFF87171)
+                                        },
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        softWrap = false,
                                     )
                                     if (result.best) {
                                         Spacer(Modifier.width(8.dp))
                                         Box(
                                             modifier = Modifier
-                                                .clip(RoundedCornerShape(8.dp))
+                                                .clip(RoundedCornerShape(999.dp))
                                                 .background(Color(0xFF14B8A6))
-                                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                                .testTag("scan_best_badge")
+                                                .semantics {
+                                                    contentDescription = "scan best badge"
+                                                },
                                         ) {
                                             Text(
                                                 strings.scanBestBadge,
-                                                fontSize = 10.sp,
+                                                fontSize = 11.sp,
+                                                lineHeight = 13.sp,
                                                 fontWeight = FontWeight.ExtraBold,
                                                 color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false,
                                             )
                                         }
                                     }
                                 }
-                                Text(
-                                    if (result.rttMs > 0) {
-                                        "${result.rttMs.toInt()} ${strings.ms}"
-                                    } else {
-                                        "—"
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = when {
-                                        result.rttMs in 0.1..90.0 -> Color(0xFF14B8A6)
-                                        result.rttMs <= 200.0 -> Color(0xFFFACC15)
-                                        else -> Color(0xFFF87171)
-                                    },
-                                    fontWeight = FontWeight.SemiBold,
-                                )
                             }
                             if (isSaved) {
                                 Icon(

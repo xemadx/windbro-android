@@ -548,7 +548,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         updateProbingDetail(
             pending, gen,
             if (fa) {
-                "Aether وصل شد؛ حالا Windscribe روی آن وصل می‌شود…"
+                "Aether وصل شد؛ حالا Windscribe…"
             } else {
                 "Aether is up; now connecting Windscribe on top…"
             },
@@ -597,7 +597,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         updateProbingDetail(
             pending, gen,
             if (fa) {
-                "Aether وصل شد؛ سرورهای Windscribe از داخل آن تست می‌شوند…"
+                "تست سرورهای Windscribe از داخل Aether…"
             } else {
                 "Aether is up; testing Windscribe servers through it…"
             },
@@ -810,7 +810,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         updateProbingDetail(
             pending, gen,
             if (fa) {
-                "Aether وصل شد؛ اعتبار Windscribe از داخل آن گرفته می‌شود…"
+                "گرفتن اعتبار Windscribe از داخل Aether…"
             } else {
                 "Aether is up; fetching Windscribe credentials through it…"
             },
@@ -1216,9 +1216,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             return
         }
         val startLabel = if (fa) {
-            "اسکن خودکار بهترین اندپوینت برای ${protocolLabel(protocol, "fa")}…"
+            "اسکن خودکار بهترین اندپوینت…"
         } else {
-            "Auto-scanning for the best ${protocolLabel(protocol, "en")} endpoint…"
+            "Auto-scanning best endpoint…"
         }
         store.appendDiagnostic("auto-scan start protocol=${protocol.key} $startLabel")
         android.util.Log.i("BadbanTunnel", "auto-scan start protocol=${protocol.key}")
@@ -1229,9 +1229,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             onResult = { result ->
                 if (result.best) {
                     val label = if (fa) {
-                        "اسکن خودکار: بهترین اندپوینت تا حالا ${result.endpoint}"
+                        "بهترین تا حالا: ${result.endpoint}"
                     } else {
-                        "Auto-scan: best endpoint so far ${result.endpoint}"
+                        "Best so far: ${result.endpoint}"
                     }
                     updateProbingDetail(pending, gen, label)
                 }
@@ -1273,9 +1273,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         val best = results.firstOrNull { it.best } ?: results.firstOrNull()
         if (best == null) {
             val label = if (fa) {
-                "اسکن خودکار اندپوینتی پیدا نکرد؛ اتصال با انتخاب خود هسته ادامه پیدا می‌کند"
+                "اسکن نتیجه نداد؛ اتصال با انتخاب هسته…"
             } else {
-                "Auto-scan found no endpoint; connecting with the core's own pick"
+                "Scan empty; connecting with core pick…"
             }
             store.appendDiagnostic("auto-scan empty protocol=${protocol.key} $label")
             android.util.Log.w("BadbanTunnel", "auto-scan empty protocol=${protocol.key}")
@@ -1288,11 +1288,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             store.saveScanEndpoints(protocol, pending.wgEndpoints)
         }
         val label = if (fa) {
-            "اسکن خودکار: بهترین اندپوینت ${best.endpoint} " +
-                "(${best.rttMs.toInt()}ms) از ${results.size} نتیجه؛ وصل می‌شوم…"
+            "بهترین اندپوینت: ${best.endpoint} · ${best.rttMs.toInt()}ms"
         } else {
-            "Auto-scan: best endpoint ${best.endpoint} " +
-                "(${best.rttMs.toInt()}ms) of ${results.size}; connecting…"
+            "Best endpoint: ${best.endpoint} · ${best.rttMs.toInt()}ms"
         }
         store.appendDiagnostic("auto-scan done protocol=${protocol.key} $label")
         android.util.Log.i("BadbanTunnel", "auto-scan done protocol=${protocol.key} $label")
@@ -1414,15 +1412,15 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!TunnelBus.isCurrent(gen)) throw AetherCancelled()
             val isWinnerAttempt = winner != null && index == 0
             val label = if (fa) {
-                "$engineName: تلاش ${index + 1} از ${attempts.size} — " +
-                    "اندپوینت ${attempt.endpoint ?: "اسکن خودکار"}، " +
-                    "ترکیب ${attempt.comboLabel()}" +
-                    if (isWinnerAttempt) " (برنده قبلی این شبکه)" else ""
+                "تلاش ${index + 1}/${attempts.size} · " +
+                    "${attempt.endpoint ?: "اسکن خودکار"} · " +
+                    attempt.comboLabel() +
+                    if (isWinnerAttempt) " · برنده قبلی" else ""
             } else {
-                "$engineName: attempt ${index + 1}/${attempts.size} — " +
-                    "endpoint ${attempt.endpoint ?: "auto-scan"}, " +
-                    "combo ${attempt.comboLabel()}" +
-                    if (isWinnerAttempt) " (saved winner for this network)" else ""
+                "Attempt ${index + 1}/${attempts.size} · " +
+                    "${attempt.endpoint ?: "auto-scan"} · " +
+                    attempt.comboLabel() +
+                    if (isWinnerAttempt) " · saved winner" else ""
             }
             store.appendDiagnostic("smart-engine $label")
             android.util.Log.i("BadbanTunnel", "smart-engine $label")

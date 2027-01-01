@@ -43,7 +43,7 @@ adb install -r trafficprobe/build/outputs/apk/debug/trafficprobe-debug.apk || ex
 adb shell appops set app.windbro ACTIVATE_VPN allow || true
 adb shell appops get app.windbro ACTIVATE_VPN || true
 
-# --- beta.17 reverse test: public mock Windscribe endpoint.
+# --- beta.17/beta.18 reverse tests (all five protocols): public mock Windscribe endpoint.
 # The reverse chain dials Windscribe THROUGH WARP, so the mock
 # must be reachable from the internet: run it on this runner and
 # expose raw TCP via a pinggy SSH tunnel. The
@@ -91,8 +91,8 @@ TEST_STATUS=$?
 kill $BORE_PID $MOCK_PID 2>/dev/null || true
 cat screenshots/reverse-mock.log || true
 adb pull /sdcard/Pictures/WindBroScreenshots/. screenshots/ || echo "no screenshots pulled"
-for f in $(adb shell ls /sdcard/Download/protocol-*.txt /sdcard/Download/wg-strong.txt /sdcard/Download/smart-engine.txt /sdcard/Download/auto-scan.txt /sdcard/Download/reverse.txt 2>/dev/null); do adb pull "$f" screenshots/ || true; done
-cat screenshots/protocol-*.txt screenshots/wg-strong.txt screenshots/smart-engine.txt screenshots/auto-scan.txt screenshots/reverse.txt || echo "no protocol results pulled"
+for f in $(adb shell ls /sdcard/Download/protocol-*.txt /sdcard/Download/wg-strong.txt /sdcard/Download/smart-engine.txt /sdcard/Download/auto-scan.txt /sdcard/Download/reverse-*.txt 2>/dev/null); do adb pull "$f" screenshots/ || true; done
+cat screenshots/protocol-*.txt screenshots/wg-strong.txt screenshots/smart-engine.txt screenshots/auto-scan.txt screenshots/reverse-*.txt || echo "no protocol results pulled"
 adb logcat -d > logcat.txt || true
 ls -lh screenshots/ || true
 if grep -E "FATAL EXCEPTION|ANR in app.windbro" logcat.txt; then
@@ -102,11 +102,12 @@ fi
 echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
 if [ $TEST_STATUS -ne 0 ]; then exit $TEST_STATUS; fi
 
-# --- Signed release APK: fresh install + upgrade chain (beta.17).
+# --- Signed release APK: fresh install + upgrade chain (beta.18).
 # Regression test for "App not installed" (beta.15 on a real phone):
-# install the REAL published beta.14, upgrade to the REAL published
-# beta.16, then to this beta.17 build, launch the app, then fresh
-# install beta.17 and launch again. Every step must succeed.
+# install the REAL published beta.14, upgrade through the REAL
+# published beta.15/beta.16/beta.17, then to this beta.18 build,
+# launch the app, then fresh install beta.18 and launch again.
+# Every step must succeed.
 if [ -z "${BADBAN_KEYSTORE_B64:-}" ]; then echo "keystore secret missing"; exit 1; fi
 echo "$BADBAN_KEYSTORE_B64" | base64 -d > /tmp/badban.p12
 export KEYSTORE_PATH=/tmp/badban.p12
@@ -132,7 +133,7 @@ launch_app() {
 }
 
 adb uninstall app.windbro || true
-for v in 14 15 16; do
+for v in 14 15 16 17; do
   curl -fL --retry 3 -o /tmp/badban-beta$v.apk \
     https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.$v/Badban-2.0.0-beta.$v-x86_64.apk \
     || { echo "beta.$v download failed"; exit 1; }
@@ -145,14 +146,17 @@ echo "upgrade beta.14 -> beta.15 (real published APKs) OK"
 adb install -r /tmp/badban-beta16.apk || { echo "UPGRADE beta.15 -> beta.16 FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
 echo "upgrade beta.15 -> beta.16 (real published APKs) OK"
-adb install -r "$APK" || { echo "UPGRADE beta.16 -> beta.17 FAILED"; exit 1; }
+adb install -r /tmp/badban-beta17.apk || { echo "UPGRADE beta.16 -> beta.17 FAILED"; exit 1; }
+adb shell dumpsys package app.windbro | grep -m1 versionCode
+echo "upgrade beta.16 -> beta.17 (real published APKs) OK"
+adb install -r "$APK" || { echo "UPGRADE beta.17 -> beta.18 FAILED"; exit 1; }
 launch_app
-adb exec-out screencap -p > screenshots/15-release-beta17-after-upgrade.png || true
+adb exec-out screencap -p > screenshots/15-release-beta18-after-upgrade.png || true
 echo "signed release APK upgrade chain + launch OK"
 adb uninstall app.windbro || true
 adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
 launch_app
-adb exec-out screencap -p > screenshots/16-release-beta17-fresh.png || true
+adb exec-out screencap -p > screenshots/16-release-beta18-fresh.png || true
 adb install -r "$APK" || { echo "UPGRADE REINSTALL FAILED"; exit 1; }
 launch_app
 echo "signed release APK fresh install + launch + upgrade reinstall OK"

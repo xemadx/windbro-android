@@ -575,7 +575,11 @@ class WindBroUiTest {
         }
         composeRule.onNodeWithTag("scan_result_162.159.192.1:443")
             .performScrollTo().assertIsDisplayed()
-        screenshot("11c-scanner-results")
+        // beta.18: «بهترین» badge is a horizontal pill beside the
+        // RTT, never squeezed into vertical stacked letters.
+        composeRule.onNodeWithTag("scan_best_badge").assertIsDisplayed()
+        composeRule.onNodeWithText("بهترین").assertIsDisplayed()
+        screenshot("11c-scanner-results-best-badge")
         // Pick the best endpoint: saved row appears, then clear it.
         composeRule.onNodeWithTag("use_endpoint_162.159.192.1:443")
             .performScrollTo().performClick()
@@ -583,6 +587,16 @@ class WindBroUiTest {
         composeRule.onNodeWithTag("saved_endpoint_row").performScrollTo()
             .assertIsDisplayed()
         screenshot("11d-scanner-endpoint-saved")
+        // beta.18: manual endpoint on the Aether page is a compact
+        // one-line chip, not a huge explanation box.
+        composeRule.onNodeWithTag("back_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("saved_endpoint_chip").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("11f-aether-manual-endpoint-chip")
+        composeRule.onNodeWithTag("settings_button").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("clear_endpoint_button").performScrollTo()
             .performClick()
         composeRule.waitForIdle()
@@ -659,5 +673,73 @@ class WindBroUiTest {
         composeRule.waitUntil(timeoutMillis = 10_000) {
             TunnelBus.state.value is ConnectionState.Disconnected
         }
+    }
+    /** beta.18: entering the server list from the Aether reverse
+     *  card must NOT offer a direct Windscribe connect. Picking a
+     *  server only sets the chain server; the explicit button
+     *  says (and does) the combined Aether -> Windscribe chain. */
+    @Test
+    fun reverseServerPickIsCombinedNotDirect() {
+        launch()
+        login()
+        composeRule.onNodeWithTag("tab_aether").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reverse_combined_switch").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reverse_selected_server").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("reverse_server_pick_hint")
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("explicit_connect_button")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "اتصال ترکیبی Aether → Windscribe", substring = true,
+        ).assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText(
+                "اتصال به این سرور", substring = true,
+            ).fetchSemanticsNodes().isEmpty()
+        )
+        screenshot("01i-reverse-server-pick-combined")
+        // Pick another server (selection only), then the explicit
+        // combined button: mode must be the reverse chain.
+        composeRule.onNodeWithContentDescription("server DE Frankfurt")
+            .performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("explicit_connect_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        val connected = TunnelBus.state.value as ConnectionState.Connected
+        assertTrue(connected.mode == TunnelMode.AETHER_WINDSCRIBE)
+        screenshot("02d-reverse-server-pick-connected")
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+    }
+
+    /** beta.18: the live explanation under the connect button is
+     *  short and inside a chic box; the status pill stays short. */
+    @Test
+    fun connectingDetailIsShortBoxUnderButton() {
+        launch()
+        TunnelBus.force(
+            ConnectionState.Probing(
+                AETHER_CENTER_KEY, TunnelMode.AETHER_ONLY,
+                "تلاش 1/6 · 162.159.198.2:443 · default",
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connection_detail_box")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("connection_detail").assertIsDisplayed()
+        composeRule.onNodeWithText("در حال بررسی IP…").assertIsDisplayed()
+        screenshot("02e-connecting-detail-box")
+        TunnelBus.force(ConnectionState.Disconnected)
+        composeRule.waitForIdle()
     }
 }

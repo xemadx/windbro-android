@@ -116,12 +116,12 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.17-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.17-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.18-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.18-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           echo "== libaether.so inside APKs (unmodified Aether v2.5.0, AGPL-3.0)"
-          unzip -l dist/Badban-2.0.0-beta.17-arm64-v8a.apk | grep libaether.so
-          unzip -l dist/Badban-2.0.0-beta.17-x86_64.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.18-arm64-v8a.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.18-x86_64.apk | grep libaether.so
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
           ls -lh
@@ -138,7 +138,7 @@ jobs:
           BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
           echo "build-tools: $BT"
           EXPECTED_CERT="4f3efe0719fe308a9698d64fad9fad755a46f2ffc2733be4b835028f944945fc"
-          for apk in dist/Badban-2.0.0-beta.17-arm64-v8a.apk dist/Badban-2.0.0-beta.17-x86_64.apk; do
+          for apk in dist/Badban-2.0.0-beta.18-arm64-v8a.apk dist/Badban-2.0.0-beta.18-x86_64.apk; do
             echo "== $apk"
             "$BT/apksigner" verify --min-sdk-version 21 --verbose --print-certs "$apk" | tee /tmp/apksigner.txt
             grep -qi "Verified using v1 scheme.*true" /tmp/apksigner.txt
@@ -146,13 +146,13 @@ jobs:
             grep -qi "Verified using v3 scheme.*true" /tmp/apksigner.txt
             grep -qi "$EXPECTED_CERT" /tmp/apksigner.txt
             "$BT/aapt2" dump badging "$apk" | tee /tmp/badging.txt
-            grep -q "package: name='app.windbro' versionCode='20017' versionName='2.0.0-beta.17'" /tmp/badging.txt
+            grep -q "package: name='app.windbro' versionCode='20018' versionName='2.0.0-beta.18'" /tmp/badging.txt
             grep -q "minSdkVersion:'26'" /tmp/badging.txt
             grep -q "targetSdkVersion:'35'" /tmp/badging.txt
             "$BT/zipalign" -c -v 4 "$apk" | tail -3
           done
-          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.17-arm64-v8a.apk | grep -q "native-code: 'arm64-v8a'"
-          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.17-x86_64.apk | grep -q "native-code: 'x86_64'"
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.18-arm64-v8a.apk | grep -q "native-code: 'arm64-v8a'"
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.18-x86_64.apk | grep -q "native-code: 'x86_64'"
           echo "release APK verification OK: v1+v2+v3, fixed cert, package/version/sdk/abi, zipalign"
 
       - name: Upload APK artifact
@@ -278,4 +278,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease \
             --title "Badban Android $GITHUB_REF_NAME (beta)" \
-            --notes "Badban Android beta.17 (BETA): reverse combination in the Aether tab. Only after a Windscribe account is signed in, a clear 'Combine with Windscribe' switch appears in the Aether tab (mirroring the Windscribe tab combine switch): Aether connects FIRST with the selected protocol (auto-scan/smart engine/strong WireGuard as before), then Windscribe rides on top of it via sing-box detour, and the final exit IP is Windscribe (TCP only in this mode, UDP honestly rejected). The selected Windscribe server is shown on the card; failure names the leg that failed, no silent fallback. Emulator proof: switch absent without account, present with mock account, reverse-chain other-app traffic through TUN -> Aether -> Windscribe mock with CONNECT auth marker, upgrade beta.16 -> beta.17, fresh install, full instrumented suite. Install over beta.16 without uninstalling; disconnect VPN first. Aether v2.5.0 unmodified separate process, AGPL-3.0, hash-verified in CI."
+            --notes "Badban Android beta.18 (BETA): reverse-chain fix. Root cause: beta.17 fetched Windscribe credentials and resolved the Windscribe hostname on the RAW network before Aether started, and probed the center hosts one by one -- on a filtered network Aether itself never came up even though Aether alone connected. beta.18 truly connects Aether FIRST (selected protocol, auto-scan/smart engine/strong WireGuard), then fetches credentials THROUGH the Aether SOCKS5 (direct only as fallback), probes Windscribe hosts in parallel by hostname (remote DNS inside WARP), resolves the pinned host IP via DoH through Aether, and rotates auto-scanned endpoints across the smart ladder so a dead gateway / mim pin mismatch is not retried six times on one endpoint. Final exit is Windscribe, TCP only, honest per-leg errors, no silent fallback. Emulator proof: reverse-chain other-app traffic TUN -> Aether -> Windscribe mock for ALL five Aether protocols, DoH-through-Aether resolution, all five protocols Aether-only traffic, upgrade beta.17 -> beta.18 + fresh install, v1+v2+v3 signing verified pre-publish. UI: best-badge horizontal pill, compact manual-endpoint chip, short boxed connecting detail, server pick from Aether reverse card is combined Aether -> Windscribe only (never direct). Install over beta.17 without uninstalling; disconnect VPN first. Aether v2.5.0 unmodified separate process, AGPL-3.0, hash-verified in CI."
