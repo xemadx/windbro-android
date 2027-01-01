@@ -668,12 +668,14 @@ class TunnelTrafficTest {
                 .findAll(diagAll).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
             val dohIp = socksPort?.let { port ->
                 runCatching {
-                    SocksHttp.dohResolveIpv4(port, "ams-001.windscribe.com")
+                    // ams-001 is a fake test hostname (NXDOMAIN publicly);
+                    // windscribe.com itself is allowlisted and has A records.
+                    SocksHttp.dohResolveIpv4(port, "windscribe.com")
                 }.getOrNull()
             }
             recordEvidence(
                 "REVERSE_DOH socksPort=$socksPort " +
-                    "ams-001.windscribe.com=${dohIp ?: "none"}"
+                    "windscribe.com=${dohIp ?: "none"}"
             )
             assertTrue(
                 "DoH through Aether did not resolve Windscribe host",
