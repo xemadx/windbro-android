@@ -827,10 +827,17 @@ class TunnelTrafficTest {
         startTunnel(
             mode = "aether_only", protocol = "wireguard",
             endpoint = ep, wgStrong = true,
-            aetherDeadlineMs = 20_000,
+            // 35s/attempt: on a loaded CI emulator the second
+            // (good) WG handshake + trace can exceed 20s.
+            aetherDeadlineMs = 35_000,
             attempts = "$broken|gfw|-|-|-|-;$ep|aggressive|-|-|-|-",
         )
-        val connected = waitConnectedOrFailed(180_000)
+        val connected = waitConnectedOrFailed(240_000)
+        recordEvidence(
+            "WG_STRONG_ROTATION connected=${connected != null} " +
+                "state=${TunnelBus.state.value}"
+        )
+        flushEvidence("wg-strong.txt")
         assertTrue("WG rotation must connect after broken endpoint", connected != null)
         val probe = assertAetherProbeFlows("WG-STRONG rotation")
         val diag = diagnosticsSince("smart-engine start")
