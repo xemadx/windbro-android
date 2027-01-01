@@ -800,15 +800,19 @@ class TunnelTrafficTest {
             return
         }
         val ep = best.endpoint
-        // Each booster alone.
+        val ep2 = results.getOrNull(1)?.endpoint ?: ep
+        // Each booster alone (rotating to the second scanned
+        // endpoint if the first gateway dies mid-test: CI WG
+        // gateways have shown 539ms scan RTTs and dropouts).
         for (profile in listOf("gfw", "aggressive")) {
             val started = System.currentTimeMillis()
             startTunnel(
                 mode = "aether_only", protocol = "wireguard",
                 endpoint = ep, wgStrong = true,
-                attempts = "$ep|$profile|-|-|-|-",
+                attempts = "$ep|$profile|-|-|-|-;$ep2|$profile|-|-|-|-",
             )
-            val connected = waitConnectedOrFailed(180_000)
+            val connected = waitConnectedOrFailed(240_000)
+            if (connected == null) stopTunnelAndWait()
             assertTrue(
                 "WG strong booster $profile must connect on CI network",
                 connected != null,
@@ -838,6 +842,7 @@ class TunnelTrafficTest {
                 "state=${TunnelBus.state.value}"
         )
         flushEvidence("wg-strong.txt")
+        if (connected == null) stopTunnelAndWait()
         assertTrue("WG rotation must connect after broken endpoint", connected != null)
         val probe = assertAetherProbeFlows("WG-STRONG rotation")
         val diag = diagnosticsSince("smart-engine start")
@@ -921,10 +926,15 @@ class TunnelTrafficTest {
         val controller = RealTunnelController(context)
         store.aetherProtocol = AetherProtocol.MASQUE_H2
         store.clearEndpoint()
-        fun diagCount(needle: String): Int = runCatching {
-            java.io.File(context.filesDir, "diagnostics.log")
-                .readText().split(needle).size - 1
-        }.getOrDefault(0)
+        // Marker-based counting: diagnostics rotation (beta.19
+        // tail-keep) makes whole-file occurrence counts lie.
+        fun scanMarker(): String {
+            val marker = "autoscan-marker-${System.nanoTime()}"
+            store.appendDiagnostic(marker)
+            return marker
+        }
+        fun scansSince(marker: String): Int =
+            diagnosticsSince(marker).count { it.contains("auto-scan start") }
         fun connectAndProbe(label: String): ConnectionState.Connected {
             controller.connectAether(allowLan = false)
             val connected = waitConnectedOrFailed(300_000)
@@ -934,15 +944,15 @@ class TunnelTrafficTest {
         }
         try {
             // 1) Automatic.
-            val autoBefore = diagCount("auto-scan start")
+            val marker1 = scanMarker()
             val c1 = connectAndProbe("AUTO-SCAN auto")
-            val autoAfter1 = diagCount("auto-scan start")
+            val scans1 = scansSince(marker1)
             recordEvidence(
-                "AUTO_SCAN_RESULT phase=auto scans=${autoAfter1 - autoBefore} " +
+                "AUTO_SCAN_RESULT phase=auto scans=$scans1 " +
                     "ip=${c1.publicIp} manual_saved=${store.savedEndpoint}"
             )
             assertTrue("auto-scan must run with no manual endpoint",
-                autoAfter1 > autoBefore)
+                scans1 > 0)
             assertTrue(
                 "auto endpoint must not become manual",
                 store.savedEndpoint == null,
@@ -954,30 +964,30 @@ class TunnelTrafficTest {
             // 2) Manual priority.
             assertTrue("auto-scan must save endpoint list", autoEndpoint != null)
             store.saveEndpoint(AetherProtocol.MASQUE_H2, autoEndpoint!!, 1.0)
-            val autoBefore2 = diagCount("auto-scan start")
+            val marker2 = scanMarker()
             val c2 = connectAndProbe("AUTO-SCAN manual")
-            val autoAfter2 = diagCount("auto-scan start")
+            val scans2 = scansSince(marker2)
             recordEvidence(
-                "AUTO_SCAN_RESULT phase=manual scans=${autoAfter2 - autoBefore2} " +
+                "AUTO_SCAN_RESULT phase=manual scans=$scans2 " +
                     "endpoint=$autoEndpoint ip=${c2.publicIp}"
             )
             assertTrue(
                 "manual endpoint must skip auto-scan",
-                autoAfter2 == autoBefore2,
+                scans2 == 0,
             )
             stopTunnelAndWait()
             // 3) Clear manual -> automatic again.
             store.clearEndpoint()
-            val autoBefore3 = diagCount("auto-scan start")
+            val marker3 = scanMarker()
             val c3 = connectAndProbe("AUTO-SCAN cleared")
-            val autoAfter3 = diagCount("auto-scan start")
+            val scans3 = scansSince(marker3)
             recordEvidence(
-                "AUTO_SCAN_RESULT phase=cleared scans=${autoAfter3 - autoBefore3} " +
+                "AUTO_SCAN_RESULT phase=cleared scans=$scans3 " +
                     "ip=${c3.publicIp}"
             )
             assertTrue(
                 "clearing manual must return to auto-scan",
-                autoAfter3 > autoBefore3,
+                scans3 > 0,
             )
             stopTunnelAndWait()
             diagnosticsSince("auto-scan")
