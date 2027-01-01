@@ -433,35 +433,52 @@ object AetherPolicy {
     fun buildSmartAttempts(
         protocol: AetherProtocol,
         endpoint: String?,
-    ): List<WgStrongAttempt> = when (protocol) {
-        // HTTP/3: opener packet + profile combinations.
-        AetherProtocol.MASQUE_H3 -> listOf(
-            WgStrongAttempt(endpoint, null),
-            WgStrongAttempt(endpoint, "gfw", opener = "stun"),
-            WgStrongAttempt(endpoint, "gfw", opener = "quic-v2"),
-            WgStrongAttempt(endpoint, "aggressive", opener = "stun"),
-            WgStrongAttempt(endpoint, "light", opener = "auto"),
-            WgStrongAttempt(endpoint, "gfw", opener = "off"),
-        )
-        AetherProtocol.WIREGUARD -> listOf(WgStrongAttempt(endpoint, null))
-        // HTTP/2 carriers (MASQUE h2 / gool / mim): profile x
-        // fragmentation combinations, escalating only on failure.
-        // ECH is never used (audit: it can bypass gateway
-        // pinning) and --masque-sni values are not invented.
-        else -> listOf(
-            WgStrongAttempt(endpoint, null),
-            WgStrongAttempt(endpoint, "gfw"),
-            WgStrongAttempt(endpoint, "gfw", fragment = true),
-            WgStrongAttempt(
-                endpoint, "gfw", fragment = true,
-                fragmentSize = "4-8", fragmentDelay = "5-15",
-            ),
-            WgStrongAttempt(
-                endpoint, "aggressive", fragment = true,
-                fragmentSize = "2-4", fragmentDelay = "10-20",
-            ),
-            WgStrongAttempt(endpoint, "light", fragment = true),
-        )
+        scanEndpoints: List<String> = emptyList(),
+    ): List<WgStrongAttempt> {
+        // beta.18: when the endpoint came from auto-scan (never a
+        // manual pin), rotate through the other scanned endpoints
+        // as the ladder escalates. Retrying one dead gateway six
+        // times with different obfuscation cannot fix a gateway
+        // failure (e.g. the mim inner-hop TLS pin mismatch seen on
+        // the phone: outer connect-ip 200, inner pin rejected) --
+        // a different scanned gateway can. The best endpoint is
+        // still tried first, exactly as before.
+        val rotation = scanEndpoints
+            .map { it.trim() }
+            .filter { isValidEndpoint(it) }
+            .distinct()
+        fun ep(index: Int): String? =
+            if (rotation.isEmpty()) endpoint else rotation[index % rotation.size]
+        return when (protocol) {
+            // HTTP/3: opener packet + profile combinations.
+            AetherProtocol.MASQUE_H3 -> listOf(
+                WgStrongAttempt(ep(0), null),
+                WgStrongAttempt(ep(1), "gfw", opener = "stun"),
+                WgStrongAttempt(ep(2), "gfw", opener = "quic-v2"),
+                WgStrongAttempt(ep(3), "aggressive", opener = "stun"),
+                WgStrongAttempt(ep(4), "light", opener = "auto"),
+                WgStrongAttempt(ep(5), "gfw", opener = "off"),
+            )
+            AetherProtocol.WIREGUARD -> listOf(WgStrongAttempt(endpoint, null))
+            // HTTP/2 carriers (MASQUE h2 / gool / mim): profile x
+            // fragmentation combinations, escalating only on failure.
+            // ECH is never used (audit: it can bypass gateway
+            // pinning) and --masque-sni values are not invented.
+            else -> listOf(
+                WgStrongAttempt(ep(0), null),
+                WgStrongAttempt(ep(1), "gfw"),
+                WgStrongAttempt(ep(2), "gfw", fragment = true),
+                WgStrongAttempt(
+                    ep(3), "gfw", fragment = true,
+                    fragmentSize = "4-8", fragmentDelay = "5-15",
+                ),
+                WgStrongAttempt(
+                    ep(4), "aggressive", fragment = true,
+                    fragmentSize = "2-4", fragmentDelay = "10-20",
+                ),
+                WgStrongAttempt(ep(5), "light", fragment = true),
+            )
+        }
     }
 
     /** Winner-first ordering: the combo that worked last time on

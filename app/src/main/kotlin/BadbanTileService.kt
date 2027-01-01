@@ -184,24 +184,13 @@ object TileConnector {
             if (store.aetherCombinedWindscribe &&
                 session != null && selected != null
             ) {
-                val epoch = TunnelBus.currentEpoch()
-                try {
-                    val creds = RealRepository().getCredentials(session.authHash)
-                    if (!TunnelBus.isCurrent(epoch)) return
-                    RealTunnelController(context).connectAetherWindscribe(
-                        selected, creds, store.allowLan,
-                    )
-                } catch (e: Exception) {
-                    if (TunnelBus.isCurrent(epoch)) {
-                        TunnelBus.force(
-                            ConnectionState.Failed(
-                                selected.key,
-                                ErrorClassifier.friendly(e, store.language),
-                                TunnelMode.AETHER_WINDSCRIBE,
-                            )
-                        )
-                    }
-                }
+                // beta.18: Aether first -- credentials are fetched
+                // by the service through the Aether SOCKS5 after
+                // the first leg is up, never on the raw network
+                // before it (same fix as the in-app path).
+                RealTunnelController(context).connectAetherWindscribe(
+                    selected, session.authHash, store.allowLan,
+                )
                 return
             }
             RealTunnelController(context).connectAether(store.allowLan)

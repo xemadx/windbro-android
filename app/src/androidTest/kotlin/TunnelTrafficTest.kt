@@ -610,22 +610,25 @@ class TunnelTrafficTest {
     }
 
     /**
-     * beta.17 reverse combination end-to-end: Aether connects
-     * FIRST (real binary, selected protocol, WARP verified),
-     * then the Windscribe leg (mock CONNECT proxy with auth) is
-     * probed THROUGH the Aether SOCKS5 and sing-box detours its
-     * http outbound through that SOCKS5. The trafficprobe other
-     * app must prove real TCP traffic flows TUN -> Aether ->
-     * Windscribe(mock) with the CONNECT authority + auth marker,
-     * and diagnostics must show both legs in order. Without this
-     * traffic proof the release does not ship.
+     * beta.17/beta.18 reverse combination end-to-end, per
+     * protocol: Aether connects FIRST (real binary, selected
+     * protocol, WARP verified), then the Windscribe leg (mock
+     * CONNECT proxy with auth) is probed THROUGH the Aether
+     * SOCKS5 and sing-box detours its http outbound through that
+     * SOCKS5. The trafficprobe other app must prove real TCP
+     * traffic flows TUN -> Aether -> Windscribe(mock) with the
+     * CONNECT authority + auth marker, and diagnostics must show
+     * both legs in order. beta.18 runs this for ALL five Aether
+     * protocols and additionally proves the DoH-through-Aether
+     * hostname resolution used for the real Windscribe leg.
+     * Without this traffic proof the release does not ship.
      */
-    @Test fun reverseAetherThenWindscribeTrafficFlows() {
-        val marker = "reverse-start-${System.nanoTime()}"
+    private fun reverseCycle(protocol: AetherProtocol) {
+        val marker = "reverse-start-${protocol.key}-${System.nanoTime()}"
         android.util.Log.i("BadbanTest", marker)
         // Public CI mock endpoint written by run_emulator_tests.sh
-        // (bore tunnel to the runner mock). The Windscribe leg is
-        // dialed through WARP, so loopback cannot work here.
+        // (pinggy tunnel to the runner mock). The Windscribe leg
+        // is dialed through WARP, so loopback cannot work here.
         val endpoint = shell("cat /sdcard/Download/reverse-mock.txt")
             .trim().split(Regex("\\s+"))
         assertTrue(
@@ -633,14 +636,17 @@ class TunnelTrafficTest {
             endpoint.size == 2 && endpoint[1].toIntOrNull() != null,
         )
         recordEvidence(
-            "REVERSE_RESULT mock=${endpoint[0]}:${endpoint[1]}"
+            "REVERSE_RESULT ${protocol.key} mock=${endpoint[0]}:${endpoint[1]}"
         )
+        val connectStarted = System.currentTimeMillis()
         startTunnel(
             mode = "aether_windscribe",
+            protocol = protocol.key,
             mockIp = endpoint[0],
             mockPort = endpoint[1].toInt(),
         )
         val connected = waitConnected(300_000)
+        val connectMs = System.currentTimeMillis() - connectStarted
         assertTrue(
             "expected reverse mode, got mode=${connected.mode} " +
                 "viaAether=${connected.viaAether} ip=${connected.publicIp}",
@@ -648,9 +654,32 @@ class TunnelTrafficTest {
                 connected.viaAether && !connected.fallback,
         )
         recordEvidence(
-            "REVERSE_RESULT connected mode=${connected.mode} " +
-                "exit=${connected.publicIp}"
+            "REVERSE_RESULT ${protocol.key} connected mode=${connected.mode} " +
+                "exit=${connected.publicIp} connect_ms=$connectMs"
         )
+        if (protocol == AetherProtocol.MASQUE_H2) {
+            // beta.18: prove the exact helper the real leg uses
+            // to resolve the Windscribe hostname -- DoH through
+            // the live Aether SOCKS5 (remote DNS inside WARP).
+            val diagAll = runCatching {
+                java.io.File(context.filesDir, "diagnostics.log").readText()
+            }.getOrDefault("")
+            val socksPort = Regex("socks=127\\.0\\.0\\.1:(\\d+)")
+                .findAll(diagAll).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+            val dohIp = socksPort?.let { port ->
+                runCatching {
+                    SocksHttp.dohResolveIpv4(port, "ams-001.windscribe.com")
+                }.getOrNull()
+            }
+            recordEvidence(
+                "REVERSE_DOH socksPort=$socksPort " +
+                    "ams-001.windscribe.com=${dohIp ?: "none"}"
+            )
+            assertTrue(
+                "DoH through Aether did not resolve Windscribe host",
+                dohIp != null && SingBoxConfig.isIpv4(dohIp),
+            )
+        }
         shell("logcat -c")
         val deadline = System.currentTimeMillis() + 180_000
         var lastResult: String? = null
@@ -675,7 +704,9 @@ class TunnelTrafficTest {
                         line.contains("CONNECT=$httpsHost:443") &&
                         line.contains("DNS=198.")
                     ) {
-                        recordEvidence("REVERSE_RESULT traffic-ok $line")
+                        recordEvidence(
+                            "REVERSE_RESULT ${protocol.key} traffic-ok $line"
+                        )
                         flowed = true
                     }
                     break
@@ -691,9 +722,10 @@ class TunnelTrafficTest {
             it.contains("connected reverse aether->windscribe")
         }
         recordEvidence(
-            "REVERSE_RESULT legs aetherFirst=$legUp chainConnected=$chainUp"
+            "REVERSE_RESULT ${protocol.key} legs aetherFirst=$legUp " +
+                "chainConnected=$chainUp"
         )
-        flushEvidence("reverse.txt")
+        flushEvidence("reverse-${protocol.key}.txt")
         assertTrue(
             "reverse diagnostics missing legs: aetherFirst=$legUp " +
                 "chainConnected=$chainUp",
@@ -701,11 +733,26 @@ class TunnelTrafficTest {
         )
         if (!flowed) {
             fail(
-                "reverse-chain other-app traffic did not flow within " +
-                    "180s; last probe result: $lastResult"
+                "reverse-chain (${protocol.key}) other-app traffic did " +
+                    "not flow within 180s; last probe result: $lastResult"
             )
         }
     }
+
+    @Test fun reverseMasqueH2ThenWindscribeTrafficFlows() =
+        reverseCycle(AetherProtocol.MASQUE_H2)
+
+    @Test fun reverseMasqueH3ThenWindscribeTrafficFlows() =
+        reverseCycle(AetherProtocol.MASQUE_H3)
+
+    @Test fun reverseWireguardThenWindscribeTrafficFlows() =
+        reverseCycle(AetherProtocol.WIREGUARD)
+
+    @Test fun reverseGoolThenWindscribeTrafficFlows() =
+        reverseCycle(AetherProtocol.GOOL)
+
+    @Test fun reverseMimThenWindscribeTrafficFlows() =
+        reverseCycle(AetherProtocol.MIM)
 
     /** beta.14: scan + scanned-endpoint connect + traffic + speed,
      *  one by one for every protocol. */

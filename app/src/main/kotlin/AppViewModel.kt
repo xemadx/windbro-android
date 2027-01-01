@@ -597,30 +597,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 connectJob?.cancel()
-                connectJob = viewModelScope.launch {
-                    try {
-                        val creds = repository.getCredentials(reverseSession.authHash)
-                        if (!TunnelBus.isCurrent(epoch)) return@launch
-                        tunnel.connectAetherWindscribe(
-                            reverseCenter, creds, state.allowLan,
-                        )
-                        val recent = (listOf(reverseCenter.key) + state.recent)
-                            .distinct().take(8)
-                        store.recent = recent
-                        if (!fakeMode) store.saveSelected(reverseCenter)
-                        _state.update { it.copy(recent = recent, error = null) }
-                    } catch (e: Exception) {
-                        if (TunnelBus.isCurrent(epoch)) {
-                            TunnelBus.force(
-                                ConnectionState.Failed(
-                                    reverseCenter.key, friendlyError(e),
-                                    TunnelMode.AETHER_WINDSCRIBE,
-                                )
-                            )
-                        }
-                    }
+                // beta.18 root-cause fix: do NOT fetch Windscribe
+                // credentials here. beta.17 fetched them on the raw
+                // network BEFORE Aether started, so on a filtered
+                // network the first leg never even began. The
+                // service now starts Aether first and fetches the
+                // credentials through it; only the session hash is
+                // handed over, in memory.
+                if (TunnelBus.isCurrent(epoch)) {
+                    tunnel.connectAetherWindscribe(
+                        reverseCenter, reverseSession.authHash, state.allowLan,
+                    )
                 }
-                _state.update { it.copy(error = null) }
+                val recent = (listOf(reverseCenter.key) + state.recent)
+                    .distinct().take(8)
+                store.recent = recent
+                if (!fakeMode) store.saveSelected(reverseCenter)
+                _state.update { it.copy(recent = recent, error = null) }
                 return false
             }
             if (needsPermission) return true

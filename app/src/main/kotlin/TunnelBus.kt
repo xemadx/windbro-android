@@ -64,9 +64,13 @@ interface TunnelController {
     )
     /** Aether tab reverse combination (beta.17): Aether first with
      *  the selected protocol, then Windscribe on top; final exit
-     *  is Windscribe. Only reachable with a signed-in account. */
+     *  is Windscribe. Only reachable with a signed-in account.
+     *  beta.18: only the session hash is handed over (in memory);
+     *  the service fetches proxy credentials AFTER Aether is up,
+     *  through the Aether SOCKS5 -- never on the raw network
+     *  before the first leg. */
     fun connectAetherWindscribe(
-        center: DataCenter, creds: ProxyCreds, allowLan: Boolean,
+        center: DataCenter, authHash: String, allowLan: Boolean,
     )
     fun disconnect()
 }
@@ -92,7 +96,7 @@ class FakeTunnelController(
     )
 
     override fun connectAetherWindscribe(
-        center: DataCenter, creds: ProxyCreds, allowLan: Boolean,
+        center: DataCenter, authHash: String, allowLan: Boolean,
     ) = startFake(center.key, TunnelMode.AETHER_WINDSCRIBE)
 
     private fun startFake(centerKey: String, mode: TunnelMode) {

@@ -92,24 +92,7 @@ class WindscribeApi {
                 }
             }
             val text = String(bytes.toByteArray(), Charsets.UTF_8)
-            val parsed: Any = runCatching {
-                if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
-            }.getOrElse {
-                if (status >= 500) throw ApiException.Network("HTTP $status from $domain")
-                throw ApiException.InvalidResponse("non-JSON response (HTTP $status)")
-            }
-            if (parsed is JSONObject) {
-                if (parsed.has("errorCode") && !parsed.isNull("errorCode")) {
-                    val message = parsed.optString("errorMessage", "unknown API error")
-                    throw ApiException.Api(
-                        parsed.opt("errorCode")?.toString()?.trim('"'),
-                        Validation.cleanDisplay(message, 300),
-                    )
-                }
-                if (parsed.has("data") && !parsed.isNull("data")) return parsed.get("data")
-            }
-            if (status >= 400) throw ApiException.Api(status.toString(), "HTTP $status")
-            return parsed
+            return parseApiBody(status, text, domain)
         } catch (e: ApiException) {
             throw e
         } catch (e: Exception) {
@@ -136,6 +119,34 @@ class WindscribeApi {
             }
         }
         throw lastError ?: ApiException.Network("no API domain was reachable")
+    }
+
+    /** Shared response handling for the direct and the
+     *  through-Aether credential paths: same strict JSON parsing,
+     *  same error mapping, redirects never followed (the SOCKS
+     *  path does not follow them either). */
+    private fun parseApiBody(status: Int, text: String, domain: String): Any {
+        if (status in 300..399) {
+            throw ApiException.Network("redirect refused (HTTP $status from $domain)")
+        }
+        val parsed: Any = runCatching {
+            if (text.trimStart().startsWith("[")) JSONArray(text) else JSONObject(text)
+        }.getOrElse {
+            if (status >= 500) throw ApiException.Network("HTTP $status from $domain")
+            throw ApiException.InvalidResponse("non-JSON response (HTTP $status)")
+        }
+        if (parsed is JSONObject) {
+            if (parsed.has("errorCode") && !parsed.isNull("errorCode")) {
+                val message = parsed.optString("errorMessage", "unknown API error")
+                throw ApiException.Api(
+                    parsed.opt("errorCode")?.toString()?.trim('"'),
+                    Validation.cleanDisplay(message, 300),
+                )
+            }
+            if (parsed.has("data") && !parsed.isNull("data")) return parsed.get("data")
+        }
+        if (status >= 400) throw ApiException.Api(status.toString(), "HTTP $status")
+        return parsed
     }
 
     private fun asObject(value: Any, what: String): JSONObject =
@@ -198,6 +209,80 @@ class WindscribeApi {
         val path = signedPath("ServerCredentials", nowSeconds(), authenticated = true)
         return ApiParsing.parseCredentials(
             asObject(call(Endpoint.API, "GET", path, null, authHash), "credentials")
+        )
+    }
+
+    /** Blocking direct credential fetch (TunnelService worker
+     *  thread; reverse-chain fallback after Aether is already up). */
+    fun getCredentialsBlocking(authHash: String): ProxyCreds {
+        var lastError: ApiException? = null
+        for (domain in Validation.API_DOMAINS) {
+            try {
+                val path = signedPath(
+                    "ServerCredentials", nowSeconds(), authenticated = true,
+                )
+                return ApiParsing.parseCredentials(
+                    asObject(
+                        sendOnce(domain, Endpoint.API, "GET", path, null, authHash),
+                        "credentials",
+                    )
+                )
+            } catch (e: ApiException.Api) {
+                throw e
+            } catch (e: ApiException.InvalidResponse) {
+                throw e
+            } catch (e: ApiException) {
+                lastError = e
+            }
+        }
+        throw lastError ?: ApiException.Network("no API domain was reachable")
+    }
+
+    /** beta.18 reverse chain: fetch the proxy credentials THROUGH
+     *  the already-connected Aether SOCKS5 (remote DNS, TLS +
+     *  hostname verification, same allowlisted API domains), so
+     *  the Windscribe leg never needs the raw network before
+     *  Aether is up. Blocking; call from a worker thread. */
+    fun getCredentialsViaSocks(
+        authHash: String,
+        socksPort: Int,
+        socketRegistry: MutableSet<java.net.Socket>? = null,
+    ): ProxyCreds {
+        var lastError: Exception? = null
+        for (domain in Validation.API_DOMAINS) {
+            try {
+                val path = signedPath(
+                    "ServerCredentials", nowSeconds(), authenticated = true,
+                )
+                val response = SocksHttp.httpsGet(
+                    socksPort = socksPort,
+                    host = "api.$domain",
+                    path = "/$path",
+                    headers = mapOf(
+                        "User-Agent" to USER_AGENT,
+                        "Accept" to "application/json",
+                        "Authorization" to "Bearer $authHash",
+                    ),
+                    timeoutMs = 15_000,
+                    socketRegistry = socketRegistry,
+                )
+                return ApiParsing.parseCredentials(
+                    asObject(
+                        parseApiBody(response.status, response.body, domain),
+                        "credentials",
+                    )
+                )
+            } catch (e: ApiException.Api) {
+                throw e // The API answered: do not retry credentials elsewhere.
+            } catch (e: ApiException.InvalidResponse) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+        throw ApiException.Network(
+            "credentials through Aether failed: " +
+                (lastError?.javaClass?.simpleName ?: "no API domain was reachable")
         )
     }
 
