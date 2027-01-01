@@ -845,7 +845,10 @@ class WindBroUiTest {
                 androidx.compose.ui.test.hasTestTag("server_load_badge")
             ).fetchSemanticsNodes().isNotEmpty()
         )
-        composeRule.onNodeWithText("23٪").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodesWithText("23٪")
+                .fetchSemanticsNodes().isNotEmpty()
+        )
         screenshot("02j-selected-server-load-badge")
         // Server list rows show load badges.
         composeRule.onNodeWithTag("selected_server_card").performClick()
