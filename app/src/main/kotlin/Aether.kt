@@ -357,7 +357,7 @@ object AetherPolicy {
      *  default 300s cooldown while Badban is rotating endpoints
      *  itself (each attempt is a fresh core process anyway). */
     val WG_STRONG_ENV = mapOf(
-        "AETHER_WG_STALE_SECS" to "8",
+        "AETHER_WG_STALE_SECS" to "15",
         "AETHER_WG_ENDPOINT_COOLDOWN_SECS" to "30",
     )
 
@@ -464,19 +464,27 @@ object AetherPolicy {
             // fragmentation combinations, escalating only on failure.
             // ECH is never used (audit: it can bypass gateway
             // pinning) and --masque-sni values are not invented.
+            // beta.19: the first TWO attempts stay on the best
+            // scanned endpoint (default, then gfw+fragment -- the
+            // combination that defeats SNI filtering). beta.18
+            // rotated to a different endpoint on every attempt and
+            // killed each attempt at 30s, before the core's own
+            // 45s startup budget finished, so on Emad's network
+            // MASQUE HTTP/2 never got one full chance on its best
+            // gateway and he waited minutes with no error.
             else -> listOf(
                 WgStrongAttempt(ep(0), null),
+                WgStrongAttempt(ep(0), "gfw", fragment = true),
                 WgStrongAttempt(ep(1), "gfw"),
-                WgStrongAttempt(ep(2), "gfw", fragment = true),
                 WgStrongAttempt(
-                    ep(3), "gfw", fragment = true,
+                    ep(2), "gfw", fragment = true,
                     fragmentSize = "4-8", fragmentDelay = "5-15",
                 ),
                 WgStrongAttempt(
-                    ep(4), "aggressive", fragment = true,
+                    ep(3), "aggressive", fragment = true,
                     fragmentSize = "2-4", fragmentDelay = "10-20",
                 ),
-                WgStrongAttempt(ep(5), "light", fragment = true),
+                WgStrongAttempt(ep(4), "light", fragment = true),
             )
         }
     }
@@ -558,10 +566,27 @@ object AetherPolicy {
     fun smartAttemptDeadlineMs(
         protocol: AetherProtocol,
         hasIdentity: Boolean,
-    ): Long = when (protocol) {
-        AetherProtocol.GOOL, AetherProtocol.MIM ->
+        firstAttempt: Boolean = false,
+    ): Long = when {
+        // beta.19: the first attempt gets the full protocol
+        // deadline. The core's own MASQUE startup budget is 45s
+        // (--startup-secs), so beta.18's 30s per-attempt kill
+        // could abort a slow-but-working HTTP/2 handshake on a
+        // filtered network before it ever completed.
+        firstAttempt -> protocolDeadlineMs(hasIdentity, protocol)
+        protocol == AetherProtocol.GOOL || protocol == AetherProtocol.MIM ->
             if (hasIdentity) 45_000L else 60_000L
-        else -> if (hasIdentity) 30_000L else 45_000L
+        else -> if (hasIdentity) 40_000L else 50_000L
+    }
+
+    /** beta.19: hard overall budget for one connect ladder
+     *  (after auto-scan). Connecting must never wait without
+     *  bound or without an error: when the budget is spent the
+     *  ladder stops and the user gets a clear Persian error with
+     *  the next step, instead of minutes of silent probing. */
+    fun connectBudgetMs(protocol: AetherProtocol): Long = when (protocol) {
+        AetherProtocol.GOOL, AetherProtocol.MIM -> 240_000L
+        else -> 150_000L
     }
 
     /** beta.15 auto-scan rule: scan automatically on connect
@@ -759,6 +784,7 @@ class ConnectBridge(
         try {
             client.soTimeout = 20_000
             client.tcpNoDelay = true
+            client.keepAlive = true
             val clientIn = client.getInputStream()
             val headers = readHttpHeaders(clientIn)
             val requestLine = headers.lineSequence().firstOrNull() ?: return
@@ -869,10 +895,26 @@ class ConnectBridge(
  *  GET /cdn-cgi/trace. Proves the SOCKS5 leg carries real TCP and the
  *  exit really is WARP (warp=on), and returns the WARP exit IP. */
 object SocksProbe {
+    /** Domain trace first; if that fails, the IP-literal trace
+     *  (SOCKS CONNECT 1.1.1.1:443, TLS SNI www.cloudflare.com, no
+     *  DNS inside Aether at all). beta.19: a hanging in-tunnel
+     *  DNS lookup must never look like a dead tunnel to the
+     *  watchdog and trigger a reconnect / IP change. */
+    fun warpTraceStable(
+        socksPort: Int,
+        timeoutMs: Int,
+        socketRegistry: MutableSet<Socket>? = null,
+    ): WarpTrace = runCatching {
+        warpTrace(socksPort, timeoutMs, socketRegistry)
+    }.getOrElse {
+        warpTrace(socksPort, timeoutMs, socketRegistry, ipLiteral = true)
+    }
+
     fun warpTrace(
         socksPort: Int,
         timeoutMs: Int,
         socketRegistry: MutableSet<Socket>? = null,
+        ipLiteral: Boolean = false,
     ): WarpTrace {
         val socket = Socket()
         socketRegistry?.add(socket)
@@ -887,11 +929,19 @@ object SocksProbe {
             check(greeting[0].toInt() == 0x05 && greeting[1].toInt() == 0x00) {
                 "socks greeting refused"
             }
-            val host = "www.cloudflare.com".toByteArray(Charsets.US_ASCII)
-            out.write(
-                byteArrayOf(0x05, 0x01, 0x00, 0x03, host.size.toByte()) +
-                    host + byteArrayOf(0x01, 0xBB.toByte()) // 443
-            )
+            if (ipLiteral) {
+                // 1.1.1.1:443 as IPv4 literal: no DNS anywhere.
+                out.write(
+                    byteArrayOf(0x05, 0x01, 0x00, 0x01, 1, 1, 1, 1) +
+                        byteArrayOf(0x01, 0xBB.toByte())
+                )
+            } else {
+                val host = "www.cloudflare.com".toByteArray(Charsets.US_ASCII)
+                out.write(
+                    byteArrayOf(0x05, 0x01, 0x00, 0x03, host.size.toByte()) +
+                        host + byteArrayOf(0x01, 0xBB.toByte()) // 443
+                )
+            }
             out.flush()
             val head = readExact(input, 4)
             check(head[0].toInt() == 0x05 && head[1].toInt() == 0x00) {
@@ -1121,6 +1171,16 @@ class AetherChain(
             // Belt and braces with --tls-verify; ECH explicitly off.
             builder.environment()["AETHER_TLS_VERIFY"] = "1"
             builder.environment().remove("AETHER_ECH")
+            // beta.19 stability tuning (documented core env):
+            // HTTP/2 keepalive every 10s keeps the NAT mapping /
+            // filtered-path flow warm, and a 45s answer window
+            // rides out transient loss instead of the core
+            // declaring the tunnel dead at 20s and reconnecting
+            // (which changes the WARP exit IP mid-session). TCP
+            // keepalive 30s does the same for tunnelled TCP.
+            builder.environment()["AETHER_MASQUE_H2_KEEPALIVE_SECS"] = "10"
+            builder.environment()["AETHER_MASQUE_H2_KEEPALIVE_TIMEOUT_SECS"] = "45"
+            builder.environment()["AETHER_TCP_KEEPALIVE_SECS"] = "30"
             // beta.15 strong-WG tuning (stale/cooldown); empty for
             // every other path, so their behaviour is unchanged.
             extraEnv.forEach { (key, value) -> builder.environment()[key] = value }

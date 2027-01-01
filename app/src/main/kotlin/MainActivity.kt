@@ -91,6 +91,9 @@ class MainActivity : ComponentActivity() {
                     onScanCancel = vm::cancelScan,
                     onUseEndpoint = vm::useEndpoint,
                     onClearEndpoint = vm::clearEndpoint,
+                    onQualityStart = vm::startQualityCheck,
+                    onQualityCancel = vm::cancelQualityCheck,
+                    onQualityApply = vm::applyQualityRecommendation,
                 )
             }
         }

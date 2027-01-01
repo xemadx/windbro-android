@@ -51,7 +51,7 @@ class ConfigTest {
         assertEquals(443, proxyOutbounds[0].getInt("server_port"))
         assertTrue(proxyOutbounds[0].getJSONObject("tls").getBoolean("enabled"))
         // Keepalive pins idle proxy connections / NAT mapping.
-        assertEquals("30s", proxyOutbounds[0].getString("tcp_keep_alive"))
+        assertEquals("20s", proxyOutbounds[0].getString("tcp_keep_alive"))
         // Original client's rule set, restored in beta.10: sniff,
         // then hijack DNS by protocol and by port.
         assertTrue(text.contains("\"action\":\"sniff\""))

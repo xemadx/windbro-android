@@ -316,6 +316,9 @@ class TestTunnelReceiver : BroadcastReceiver() {
                         testWgAttempts = parseTestAttempts(
                             intent.getStringExtra(EXTRA_ATTEMPTS)
                         ),
+                        testWatchdog = intent.getBooleanExtra(
+                            "watchdog", false,
+                        ),
                     )
                 )
                 context.startForegroundService(

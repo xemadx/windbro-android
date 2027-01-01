@@ -117,8 +117,8 @@ object SingBoxConfig {
                 "server" to "127.0.0.1", "server_port" to aetherSocksPort,
                 "version" to "5",
                 "connect_timeout" to "8s",
-                "tcp_keep_alive" to "30s",
-                "tcp_keep_alive_interval" to "10s",
+                "tcp_keep_alive" to "20s",
+                "tcp_keep_alive_interval" to "5s",
             ))
             // Windscribe leg on top: the http proxy outbound dials
             // through the Aether SOCKS5 (detour), so traffic goes
@@ -131,8 +131,8 @@ object SingBoxConfig {
                 "tls" to obj("enabled" to proxyTls, "server_name" to hostname),
                 "detour" to "aether",
                 "connect_timeout" to "8s",
-                "tcp_keep_alive" to "30s",
-                "tcp_keep_alive_interval" to "10s",
+                "tcp_keep_alive" to "20s",
+                "tcp_keep_alive_interval" to "5s",
             ))
         } else if (aetherSocksPort != null) {
             require(aetherSocksPort in 1..65535) { "invalid aether socks port" }
@@ -149,8 +149,8 @@ object SingBoxConfig {
                 "server" to "127.0.0.1", "server_port" to aetherSocksPort,
                 "version" to "5",
                 "connect_timeout" to "8s",
-                "tcp_keep_alive" to "30s",
-                "tcp_keep_alive_interval" to "10s",
+                "tcp_keep_alive" to "20s",
+                "tcp_keep_alive_interval" to "5s",
             ))
         } else hosts.forEach { host ->
             val hostname = Validation.validateProxyHostname(host.hostname)
@@ -165,8 +165,8 @@ object SingBoxConfig {
                 // Keep idle proxy connections (and their NAT mapping)
                 // alive and detect a dead path quickly, so the pinned
                 // host/IP stays stable instead of silently dying.
-                "tcp_keep_alive" to "30s",
-                "tcp_keep_alive_interval" to "10s",
+                "tcp_keep_alive" to "20s",
+                "tcp_keep_alive_interval" to "5s",
             ))
         }
         outbounds.put(obj("type" to "direct", "tag" to "direct"))

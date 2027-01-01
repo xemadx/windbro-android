@@ -48,6 +48,12 @@ data class UiState(
     val savedEndpointRttMs: Double = 0.0,
     // beta.15: strong WireGuard switch (default on)
     val wgStrong: Boolean = true,
+    // beta.19: internet quality check (Settings)
+    val qualityRunning: Boolean = false,
+    val qualityProgress: String? = null,
+    val qualityReport: QualityReport? = null,
+    val qualityError: String? = null,
+    val qualityApplied: Boolean = false,
 ) {
     val selected: DataCenter? get() = centers.firstOrNull { it.key == selectedKey }
     val strings: Strings get() = stringsFor(lang)
@@ -286,6 +292,177 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private var qualityJob: Job? = null
+    @Volatile private var activeQuality: QualityChecker? = null
+
+    /** beta.19 internet quality check. Blocked while connected/
+     *  connecting with a clear warning -- it never disconnects a
+     *  live tunnel, and measuring inside the tunnel would measure
+     *  the tunnel instead of the user's network. */
+    fun startQualityCheck() {
+        if (_state.value.qualityRunning) return
+        when (connection.value) {
+            is ConnectionState.Connected, is ConnectionState.Connecting,
+            is ConnectionState.Probing, is ConnectionState.Reconnecting,
+            is ConnectionState.Disconnecting -> {
+                _state.update {
+                    it.copy(
+                        qualityError = if (it.lang == "en") {
+                            "Disconnect first: the quality check measures your " +
+                                "raw internet, and it will not cut a live connection."
+                        } else {
+                            "اول اتصال را قطع کن: بررسی کیفیت، اینترنت خام تو را " +
+                                "می‌سنجد و اتصال فعال را قطع نمی‌کند."
+                        },
+                    )
+                }
+                return
+            }
+            is ConnectionState.Disconnected, is ConnectionState.Failed -> Unit
+        }
+        _state.update {
+            it.copy(
+                qualityRunning = true, qualityProgress = "dns",
+                qualityReport = null, qualityError = null,
+                qualityApplied = false,
+            )
+        }
+        if (fakeMode) {
+            // Emulator UI test only: deterministic sample report.
+            qualityJob = viewModelScope.launch {
+                kotlinx.coroutines.delay(400)
+                val dns = QualitySample("dns", listOf(38, 44, 41), 5)
+                val tcp = QualitySample("tcp", listOf(52, 58, 55, 61, 54), 12)
+                val udp = QualitySample("udp", listOf(49, 53, 51), 8)
+                val transports = listOf(
+                    TransportQuality(
+                        AetherProtocol.MASQUE_H2, "162.159.198.2:443", 57.0,
+                        3, listOf(443, 8443), 4_000, null,
+                        QualityScoring.transportScore(
+                            AetherProtocol.MASQUE_H2, 57.0, 3, listOf(443, 8443),
+                        ),
+                    ),
+                    TransportQuality(
+                        AetherProtocol.MASQUE_H3, "162.159.192.1:443", 49.0,
+                        2, listOf(443), 3_500, null,
+                        QualityScoring.transportScore(
+                            AetherProtocol.MASQUE_H3, 49.0, 2, listOf(443),
+                        ),
+                    ),
+                    TransportQuality(
+                        AetherProtocol.WIREGUARD, null, null, 0,
+                        emptyList(), 20_000, "no endpoint answered", 0,
+                    ),
+                    TransportQuality(
+                        AetherProtocol.GOOL, "188.114.96.1:443", 88.0,
+                        1, listOf(443), 6_000, null,
+                        QualityScoring.transportScore(
+                            AetherProtocol.GOOL, 88.0, 1, listOf(443),
+                        ),
+                    ),
+                    TransportQuality(
+                        AetherProtocol.MIM, null, null, 0, emptyList(),
+                        20_000, "no endpoint answered", 0,
+                    ),
+                )
+                val score = QualityScoring.overallScore(dns, tcp, udp, transports)
+                val (gradeFa, gradeEn) = QualityScoring.grade(score)
+                val recommended = transports
+                    .filter { it.bestEndpoint != null }
+                    .maxByOrNull { it.score }
+                _state.update {
+                    it.copy(
+                        qualityRunning = false, qualityProgress = null,
+                        qualityReport = QualityReport(
+                            dns, tcp, udp, transports, gradeFa, gradeEn,
+                            score, recommended,
+                            "پینگ TCP ۵۵ms، جیتر ۴ms، از دست رفتن TCP ۰٪. " +
+                                "بهترین اتصال روی اینترنت تو: MASQUE HTTP/2.",
+                            "TCP ping 55ms. Best: MASQUE HTTP/2.",
+                        ),
+                    )
+                }
+            }
+            return
+        }
+        qualityJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val checker = QualityChecker(getApplication()) { step ->
+                _state.update { it.copy(qualityProgress = step) }
+            }
+            activeQuality = checker
+            try {
+                val report = checker.run()
+                // Persist every transport's scan list (not manual),
+                // so a later connect can rotate on real data.
+                report.transports.forEach { t ->
+                    t.bestEndpoint?.let { ep ->
+                        store.saveScanEndpoints(t.protocol, listOf(ep))
+                    }
+                }
+                Store(getApplication()).appendDiagnostic(
+                    "quality-check score=${report.score} grade=${report.gradeEn} " +
+                        "tcpPing=${report.tcp.medianMs} jitter=${report.tcp.jitterMs} " +
+                        "tcpLoss=${report.tcp.lossPercent}% udpLoss=${report.udp.lossPercent}% " +
+                        "dns=${report.dns.medianMs} recommended=" +
+                        "${report.recommended?.protocol?.key}@${report.recommended?.bestEndpoint}"
+                )
+                _state.update {
+                    it.copy(
+                        qualityRunning = false, qualityProgress = null,
+                        qualityReport = report,
+                    )
+                }
+            } catch (e: AetherCancelled) {
+                _state.update {
+                    it.copy(qualityRunning = false, qualityProgress = null)
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        qualityRunning = false, qualityProgress = null,
+                        qualityError = (if (it.lang == "en") {
+                            "Quality check failed: "
+                        } else {
+                            "بررسی کیفیت ناموفق بود: "
+                        }) + (e.message ?: e.javaClass.simpleName),
+                    )
+                }
+            } finally {
+                if (activeQuality === checker) activeQuality = null
+            }
+        }
+    }
+
+    fun cancelQualityCheck() {
+        activeQuality?.cancel()
+        qualityJob?.cancel()
+        _state.update { it.copy(qualityRunning = false, qualityProgress = null) }
+    }
+
+    /** Apply the quality recommendation: select that protocol and
+     *  pin its measured best endpoint (manual priority). The user
+     *  can clear the manual endpoint any time to return to
+     *  auto-scan on every connect. */
+    fun applyQualityRecommendation() {
+        val report = _state.value.qualityReport ?: return
+        val rec = report.recommended ?: return
+        val endpoint = rec.bestEndpoint ?: return
+        if (!fakeMode) {
+            store.aetherProtocol = rec.protocol
+            store.saveEndpoint(rec.protocol, endpoint, rec.bestRttMs ?: 0.0)
+            store.saveScanEndpoints(rec.protocol, listOf(endpoint))
+        }
+        _state.update {
+            it.copy(
+                aetherProtocol = rec.protocol,
+                savedEndpoint = endpoint,
+                savedEndpointProtocol = rec.protocol,
+                savedEndpointRttMs = rec.bestRttMs ?: 0.0,
+                qualityApplied = true,
+            )
+        }
+    }
+
     fun clearEndpoint() {
         if (!fakeMode) store.clearEndpoint()
         _state.update {
@@ -297,11 +474,34 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /** Switch client tab. Switching never disconnects by itself: a
-     *  live tunnel keeps running and the UI labels which client is
-     *  actually connected; the connect button then means disconnect.
-     *  When disconnected, connecting uses the tab you are on. */
+    /** Switch client tab. beta.19: while a connection is live or
+     *  connecting, the opposite tab is locked (dimmed/disabled in
+     *  the UI and refused here) until disconnect. When
+     *  disconnected, connecting uses the tab you are on. */
     fun setTab(tab: ClientTab) {
+        // beta.19 tab lock: while connected/connecting on one tab
+        // the opposite tab cannot be entered until disconnect.
+        val lockedTab = when (val c = connection.value) {
+            is ConnectionState.Connecting, is ConnectionState.Probing,
+            is ConnectionState.Connected, is ConnectionState.Reconnecting,
+            is ConnectionState.Disconnecting -> when (
+                when (c) {
+                    is ConnectionState.Connecting -> c.mode
+                    is ConnectionState.Probing -> c.mode
+                    is ConnectionState.Connected -> c.mode
+                    is ConnectionState.Reconnecting -> c.mode
+                    else -> null
+                }
+            ) {
+                TunnelMode.AETHER_ONLY, TunnelMode.AETHER_WINDSCRIBE ->
+                    ClientTab.AETHER
+                TunnelMode.WINDSCRIBE_TCP, TunnelMode.WINDSCRIBE_AETHER ->
+                    ClientTab.WINDSCRIBE
+                null -> null
+            }
+            else -> null
+        }
+        if (lockedTab != null && tab != lockedTab) return
         if (!fakeMode) store.activeTab = tab
         _state.update { it.copy(tab = tab, error = null) }
         if (tab == ClientTab.WINDSCRIBE && _state.value.session != null &&

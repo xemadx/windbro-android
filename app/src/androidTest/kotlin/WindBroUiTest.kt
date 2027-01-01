@@ -5,6 +5,8 @@ import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -135,26 +137,20 @@ class WindBroUiTest {
         assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
         assertTrue(connected.viaAether)
         screenshot("02a-aether-connected")
-        // Switching tab while connected keeps the tunnel and labels it.
+        // beta.19 tab lock: while Aether is connected the
+        // Windscribe tab is dimmed/disabled and cannot be entered.
         composeRule.onNodeWithTag("tab_windscribe").performScrollTo()
-        openWindscribeTab()
-        composeRule.waitUntil(timeoutMillis = 10_000) {
-            composeRule.onAllNodes(
-                androidx.compose.ui.test.hasTestTag("active_connection_banner")
-            ).fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("active_connection_banner").performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithTag("username_field").performScrollTo()
-            .assertIsDisplayed()
-        screenshot("02b-windscribe-login-while-aether-connected")
-        // Disconnect wins from either tab.
-        composeRule.onNodeWithTag("tab_aether").performScrollTo().performClick()
-        composeRule.waitForIdle()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("tab_aether").assertIsEnabled()
+        screenshot("02b-tab-locked-while-aether-connected")
         composeRule.onNodeWithTag("connect_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 10_000) {
             TunnelBus.state.value is ConnectionState.Disconnected
         }
+        // After disconnect both tabs are enabled again.
+        composeRule.onNodeWithTag("tab_windscribe").performScrollTo()
+            .assertIsEnabled()
+        screenshot("02f-tab-unlocked-after-disconnect")
     }
 
     @Test
@@ -740,5 +736,89 @@ class WindBroUiTest {
         screenshot("02e-connecting-detail-box")
         TunnelBus.force(ConnectionState.Disconnected)
         composeRule.waitForIdle()
+    }
+
+    /** beta.19 tab lock, other direction: Windscribe connected
+     *  locks the Aether tab; disconnect unlocks both. */
+    @Test
+    fun tabLockWindscribeConnectedLocksAether() {
+        launch()
+        login()
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 15_000) {
+            TunnelBus.state.value is ConnectionState.Connected
+        }
+        composeRule.onNodeWithTag("tab_aether").performScrollTo()
+            .assertIsNotEnabled()
+        composeRule.onNodeWithTag("tab_windscribe").assertIsEnabled()
+        screenshot("02g-tab-locked-while-windscribe-connected")
+        composeRule.onNodeWithTag("connect_button").performScrollTo()
+            .performClick()
+        composeRule.waitUntil(timeoutMillis = 10_000) {
+            TunnelBus.state.value is ConnectionState.Disconnected
+        }
+        composeRule.onNodeWithTag("tab_aether").performScrollTo()
+            .assertIsEnabled()
+        screenshot("02h-tab-unlocked-after-windscribe-disconnect")
+    }
+
+    /** beta.19: MASQUE HTTP/2 failure shows a pretty Persian
+     *  error box naming the problem and the next step. */
+    @Test
+    fun masqueH2FailureErrorBox() {
+        launch()
+        TunnelBus.force(
+            ConnectionState.Failed(
+                AETHER_CENTER_KEY,
+                "Aether با پروتکل MASQUE HTTP/2 در مهلت مشخص وصل نشد؛ " +
+                    "موتور هوشمند ترکیب‌های مبهم‌سازی را تست کرد ولی جواب " +
+                    "نگرفت. قدم بعدی: MASQUE HTTP/3 را امتحان کن، یا در " +
+                    "تنظیمات «بررسی کیفیت اینترنت» را بزن.",
+                TunnelMode.AETHER_ONLY,
+            )
+        )
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("connection_error_box").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("MASQUE HTTP/3", substring = true)
+            .assertIsDisplayed()
+        screenshot("02i-masque-h2-error-box")
+        TunnelBus.force(ConnectionState.Disconnected)
+        composeRule.waitForIdle()
+    }
+
+    /** beta.19 internet quality check in Settings: run, report
+     *  with grade/numbers/transports, apply recommendation. */
+    @Test
+    fun internetQualityCheckReportAndApply() {
+        launch()
+        composeRule.onNodeWithTag("settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quality_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("quality_start_button").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("11g-quality-check-card")
+        composeRule.onNodeWithTag("quality_start_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 20_000) {
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("quality_grade")
+            ).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("quality_grade").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithTag("quality_numbers").assertIsDisplayed()
+        composeRule.onNodeWithTag("quality_transport_masque_h2")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("quality_summary").performScrollTo()
+            .assertIsDisplayed()
+        screenshot("11h-quality-check-report")
+        composeRule.onNodeWithTag("quality_apply_button").performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("پیشنهاد اعمال شد", substring = true)
+            .assertIsDisplayed()
+        screenshot("11i-quality-check-applied")
     }
 }

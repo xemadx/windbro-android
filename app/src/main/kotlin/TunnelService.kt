@@ -73,6 +73,14 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Emulator stability test only: simulate the Aether
+        // process dying mid-session; the watchdog must reconnect
+        // the same chain by itself. Never in release builds.
+        if (BuildConfig.DEBUG && intent?.action == ACTION_TEST_KILL_AETHER) {
+            Store(this).appendDiagnostic("test: killing aether process (simulated death)")
+            runCatching { aetherChain?.stop() }
+            return START_STICKY
+        }
         when (intent?.action) {
             ACTION_STOP -> {
                 // Disconnect always wins, even mid-connect: invalidate
@@ -318,9 +326,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 )
             )
             startForegroundWithNotification(pending.centerTitle)
-            // No watchdog in the emulator tunnel test: it probes the
-            // real proxy path, which the mock deliberately is not.
-            if (!testMode) {
+            // No watchdog in the emulator tunnel test (except the
+            // beta.19 stability test, which opts in explicitly):
+            // it probes the real proxy path, which the mock
+            // deliberately is not.
+            if (!testMode || pending.testWatchdog) {
                 startWatchdog(
                     pending, chosen, exitIp, sinceMs, gen, viaAether, fallback
                 )
@@ -402,22 +412,40 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                                     "یا در تنظیمات دوباره اسکن کن."
                             store.language == "en" ->
                                 "Aether could not connect with " +
-                                    "${protocolLabel(protocol, "en")} even after " +
-                                    "the smart engine tested its obfuscation " +
-                                    "combinations. " +
-                                    if (protocol == AetherProtocol.MASQUE_H2) {
-                                        "Check the network, or use the Windscribe tab."
-                                    } else {
-                                        "Try MASQUE HTTP/2, or use the Windscribe tab."
+                                    "${protocolLabel(protocol, "en")} within the " +
+                                    "time budget, even after the smart engine " +
+                                    "tested its obfuscation combinations on the " +
+                                    "scanned endpoints. This network is likely " +
+                                    "blocking or cutting this transport. Next step: " +
+                                    when (protocol) {
+                                        AetherProtocol.MASQUE_H2 ->
+                                            "try MASQUE HTTP/3, run the internet " +
+                                                "quality check in Settings, or use " +
+                                                "the Windscribe tab / reverse combination."
+                                        AetherProtocol.MASQUE_H3 ->
+                                            "try MASQUE HTTP/2, or run the internet " +
+                                                "quality check in Settings."
+                                        else ->
+                                            "try MASQUE HTTP/3 or HTTP/2, or run the " +
+                                                "internet quality check in Settings."
                                     }
                             else ->
                                 "Aether با پروتکل ${protocolLabel(protocol, "fa")} " +
-                                    "حتی بعد از تست ترکیب‌های مبهم‌سازی هوشمند " +
-                                    "وصل نشد. " +
-                                    if (protocol == AetherProtocol.MASQUE_H2) {
-                                        "شبکه را چک کن یا از تب Windscribe استفاده کن."
-                                    } else {
-                                        "MASQUE HTTP/2 را امتحان کن یا از تب Windscribe استفاده کن."
+                                    "در مهلت مشخص وصل نشد؛ موتور هوشمند ترکیب‌های " +
+                                    "مبهم‌سازی را روی اندپوینت‌های اسکن‌شده تست کرد " +
+                                    "ولی جواب نگرفت. به‌احتمال زیاد این شبکه این " +
+                                    "ترنسپورت را می‌بندد یا قطع می‌کند. قدم بعدی: " +
+                                    when (protocol) {
+                                        AetherProtocol.MASQUE_H2 ->
+                                            "MASQUE HTTP/3 را امتحان کن، یا در تنظیمات " +
+                                                "«بررسی کیفیت اینترنت» را بزن، یا از تب " +
+                                                "Windscribe / ترکیب معکوس استفاده کن."
+                                        AetherProtocol.MASQUE_H3 ->
+                                            "MASQUE HTTP/2 را امتحان کن، یا در تنظیمات " +
+                                                "«بررسی کیفیت اینترنت» را بزن."
+                                        else ->
+                                            "MASQUE HTTP/3 یا HTTP/2 را امتحان کن، یا در " +
+                                                "تنظیمات «بررسی کیفیت اینترنت» را بزن."
                                     }
                         },
                         TunnelMode.AETHER_ONLY,
@@ -472,7 +500,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         startForegroundWithNotification(pending.centerTitle)
         val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
             pending.testProxyPort > 0
-        if (!testMode) startWatchdogAetherOnly(pending, trace.ip, sinceMs, gen)
+        if (!testMode || pending.testWatchdog) {
+            startWatchdogAetherOnly(pending, trace.ip, sinceMs, gen)
+        }
     }
 
 
@@ -789,7 +819,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             )
         )
         startForegroundWithNotification(pending.centerTitle)
-        if (!testMode) {
+        if (!testMode || pending.testWatchdog) {
             startWatchdogReverse(pending, chosen, creds, auth, exitIp, sinceMs, gen)
         }
     }
@@ -896,6 +926,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         socksPort: Int,
         pending: PendingConfig.Config,
         testMode: Boolean,
+        targetHost: String = "api.ipify.org",
+        targetPath: String = "/",
     ): HostProbe {
         val startedNs = System.nanoTime()
         fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
@@ -941,8 +973,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             val out = proxySocket.getOutputStream()
             out.write(
-                ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
-                    "Host: api.ipify.org:443\r\n" +
+                ("CONNECT $targetHost:443 HTTP/1.1\r\n" +
+                    "Host: $targetHost:443\r\n" +
                     "Proxy-Authorization: Basic $auth\r\n" +
                     "Proxy-Connection: keep-alive\r\n\r\n")
                     .toByteArray(Charsets.US_ASCII)
@@ -965,7 +997,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     "${host.hostname} CONNECT through aether $statusLine",
                 )
             }
-            val inner = factory.createSocket(proxySocket, "api.ipify.org", 443, true)
+            val inner = factory.createSocket(proxySocket, targetHost, 443, true)
                 as javax.net.ssl.SSLSocket
             opened += inner; probeSockets += inner
             inner.soTimeout = 8_000
@@ -974,7 +1006,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             }
             inner.startHandshake()
             inner.outputStream.write(
-                ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
+                ("GET $targetPath HTTP/1.1\r\nHost: $targetHost\r\n" +
                     "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
                     .toByteArray(Charsets.US_ASCII)
             )
@@ -1000,11 +1032,13 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             }
         }
     }
-
-    /** Watchdog for the reverse chain: probe the Windscribe exit
-     *  THROUGH the live Aether SOCKS5 to the same pinned host; on
-     *  confirmed death rebuild the whole chain in the same order
-     *  (Aether first, then Windscribe) with bounded backoff. */
+    /** Watchdog for the reverse chain (beta.19 stability-first):
+     *  probe the Windscribe exit THROUGH the live Aether SOCKS5 to
+     *  the same pinned host, trying two independent targets.
+     *  Transient failures ride out on the same tunnel (no
+     *  reconnect, no IP change); only a dead Aether process or
+     *  ~3 minutes of consecutive probe failures rebuild the SAME
+     *  chain (same endpoint/combo, same Windscribe host). */
     private fun startWatchdogReverse(
         pending: PendingConfig.Config,
         host: SingBoxConfig.ResolvedHost,
@@ -1014,176 +1048,232 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         sinceMs: Long,
         gen: Long,
     ) {
+        val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
+            pending.testProxyPort > 0
         Thread {
             val store = Store(this)
-            var currentIp = initialIp
+            val sessionIp = initialIp
             var failures = 0
             while (TunnelBus.isCurrent(gen)) {
-                if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
-                if (!TunnelBus.isCurrent(gen)) break
-                if (TunnelBus.state.value !is ConnectionState.Connected) break
-                val chain = aetherChain
-                var probeIp = if (chain != null && chain.isAlive()) {
-                    probeReverseOne(host, auth, chain.socksPort, pending, false)
-                        .publicIp
-                } else {
-                    null
-                }
-                if (probeIp == null) {
-                    failures++
-                    if (WatchdogPolicy.decide(null, currentIp, failures) ==
-                        WatchdogPolicy.Action.CONFIRM_FAILURE
-                    ) {
-                        if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
-                        if (!TunnelBus.isCurrent(gen)) break
-                        val live = aetherChain
-                        probeIp = if (live != null && live.isAlive()) {
-                            probeReverseOne(
-                                host, auth, live.socksPort, pending, false,
-                            ).publicIp
-                        } else {
-                            null
-                        }
-                        if (probeIp == null) failures++
+                try {
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
+                    if (!TunnelBus.isCurrent(gen)) break
+                    if (TunnelBus.state.value !is ConnectionState.Connected) break
+                    val chain = aetherChain
+                    val processDead = chain == null || !chain.isAlive()
+                    var probe = if (!processDead) {
+                        probeReverseTwoTargets(host, auth, chain!!.socksPort, pending, testMode)
+                    } else {
+                        HostProbe(host, null, 0, "aether process dead")
                     }
-                } else {
-                    failures = 0
-                }
-                when (WatchdogPolicy.decide(probeIp, currentIp, failures)) {
-                    WatchdogPolicy.Action.HEALTHY,
-                    WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
-                    WatchdogPolicy.Action.UPDATE_IP -> {
-                        val newIp = probeIp!!
+                    if (probe.publicIp == null && !processDead) {
+                        failures++
                         store.appendDiagnostic(
-                            "watchdog reverse: exit IP changed $currentIp -> $newIp"
+                            "watchdog reverse: probe failed $failures/" +
+                                "${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                "host=${host.hostname} error=${probe.error}"
                         )
-                        currentIp = newIp
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, newIp, sinceMs,
-                                viaAether = true,
-                                mode = TunnelMode.AETHER_WINDSCRIBE,
-                            )
-                        )
-                    }
-                    WatchdogPolicy.Action.RECONNECT -> {
-                        var recovered: String? = null
-                        for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
+                        if (failures < WatchdogPolicy.FAILURES_BEFORE_RECONNECT) {
+                            if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
                             if (!TunnelBus.isCurrent(gen)) break
-                            TunnelBus.transition(
-                                ConnectionState.Reconnecting(
-                                    pending.centerKey, attempt,
-                                    TunnelMode.AETHER_WINDSCRIBE,
+                            val live = aetherChain
+                            if (live != null && live.isAlive()) {
+                                probe = probeReverseTwoTargets(
+                                    host, auth, live.socksPort, pending, testMode,
                                 )
-                            )
-                            store.appendDiagnostic(
-                                "watchdog reverse: reconnect attempt $attempt " +
-                                    "(aether first, then windscribe)"
-                            )
-                            runCatching { server?.closeService() }
-                            runCatching { aetherChain?.stop() }
-                            aetherChain = null
-                            if (!sleepWhileCurrent(
-                                    gen, WatchdogPolicy.backoffMs(attempt),
-                                )
-                            ) break
-                            val restarted = try {
-                                startAetherChain(
-                                    pending, gen, store,
-                                    maxAttempts = 4, allowAutoScan = false,
-                                )
-                            } catch (e: AetherCancelled) {
-                                break
-                            } catch (e: Exception) {
-                                store.appendDiagnostic(
-                                    "watchdog reverse: aether leg failed " +
-                                        "attempt=$attempt: " +
-                                        Redact.text(e.message ?: "")
-                                )
-                                null
-                            } ?: continue
-                            val newChain = restarted.first
-                            if (!TunnelBus.isCurrent(gen)) {
-                                newChain.stop()
-                                break
-                            }
-                            val probe = probeReverseOne(
-                                host, auth, newChain.socksPort, pending, false,
-                            )
-                            val ip = probe.publicIp
-                            if (ip == null) {
-                                store.appendDiagnostic(
-                                    "watchdog reverse: windscribe leg failed " +
-                                        "attempt=$attempt: ${probe.error}"
-                                )
-                                newChain.stop()
-                                continue
-                            }
-                            val started = runCatching {
-                                if (server == null) {
-                                    server = Libbox.newCommandServer(this, this)
-                                        .also { it.start() }
+                                if (probe.publicIp == null) {
+                                    failures++
+                                    store.appendDiagnostic(
+                                        "watchdog reverse: confirm probe failed " +
+                                            "$failures/${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                            "error=${probe.error}"
+                                    )
                                 }
-                                val config = SingBoxConfig.build(
-                                    hosts = listOf(host),
-                                    creds = creds,
-                                    allowLan = pending.allowLan,
-                                    logPath = store.engineLogFile().absolutePath,
-                                    cachePath = store.cacheFile().absolutePath,
-                                    aetherSocksPort = newChain.socksPort,
-                                    reverseCombined = true,
-                                )
-                                server!!.startOrReloadService(
-                                    config.toString(), OverrideOptions(),
-                                )
-                                if (!TunnelBus.isCurrent(gen)) {
-                                    runCatching { server?.closeService() }
-                                    error("cancelled")
-                                }
-                            }.isSuccess
-                            if (started) {
-                                aetherChain = newChain
-                                recovered = ip
-                                store.appendDiagnostic(
-                                    "watchdog reverse: reconnected exit=$ip " +
-                                        "attempt=$attempt"
-                                )
-                                break
                             }
-                            newChain.stop()
                         }
-                        if (!TunnelBus.isCurrent(gen)) break
-                        if (recovered == null) {
-                            Thread { shutdown(toDisconnected = false) }
-                                .apply { isDaemon = true }.start()
-                            TunnelBus.force(
-                                ConnectionState.Failed(
-                                    pending.centerKey,
-                                    if (store.language == "en") {
-                                        "Reverse combination dropped and " +
-                                            "reconnecting failed; connect again"
-                                    } else {
-                                        "ترکیب معکوس قطع شد و اتصال مجدد " +
-                                            "هم موفق نبود؛ دوباره وصل شو"
-                                    },
-                                    TunnelMode.AETHER_WINDSCRIBE,
-                                )
-                            )
-                            break
-                        }
-                        currentIp = recovered
-                        failures = 0
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, recovered, sinceMs,
-                                viaAether = true,
-                                mode = TunnelMode.AETHER_WINDSCRIBE,
-                            )
-                        )
                     }
+                    if (probe.publicIp != null) {
+                        if (failures > 0) {
+                            store.appendDiagnostic(
+                                "watchdog reverse: recovered after $failures failed " +
+                                    "probes on the SAME tunnel host=${host.hostname} " +
+                                    "ip=${probe.publicIp} (no reconnect, no IP change)"
+                            )
+                        }
+                        failures = 0
+                    }
+                    val action = if (processDead) {
+                        WatchdogPolicy.Action.RECONNECT
+                    } else {
+                        WatchdogPolicy.decide(probe.publicIp, sessionIp, failures)
+                    }
+                    when (action) {
+                        WatchdogPolicy.Action.HEALTHY,
+                        WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
+                        WatchdogPolicy.Action.PROVIDER_ROTATED_IP -> {
+                            // Provider-side rotation for new connections:
+                            // log it honestly, keep the pinned session
+                            // IP on screen, never reconnect for it.
+                            store.appendDiagnostic(
+                                "watchdog reverse: provider rotated exit for new " +
+                                    "connections sessionIp=$sessionIp probeIp=${probe.publicIp} " +
+                                    "host=${host.hostname}; tunnel kept, no reconnect"
+                            )
+                        }
+                        WatchdogPolicy.Action.RECONNECT -> {
+                            store.appendDiagnostic(
+                                "watchdog reverse: reconnecting SAME chain " +
+                                    "host=${host.hostname} reason=" +
+                                    if (processDead) "aether process dead"
+                                    else "$failures consecutive probe failures"
+                            )
+                            var recovered: String? = null
+                            for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
+                                if (!TunnelBus.isCurrent(gen)) break
+                                TunnelBus.transition(
+                                    ConnectionState.Reconnecting(
+                                        pending.centerKey, attempt,
+                                        TunnelMode.AETHER_WINDSCRIBE,
+                                    )
+                                )
+                                store.appendDiagnostic(
+                                    "watchdog reverse: reconnect attempt $attempt " +
+                                        "(aether first, then windscribe, same host)"
+                                )
+                                runCatching { server?.closeService() }
+                                runCatching { aetherChain?.stop() }
+                                aetherChain = null
+                                if (!sleepWhileCurrent(
+                                        gen, WatchdogPolicy.backoffMs(attempt),
+                                    )
+                                ) break
+                                val restarted = try {
+                                    startAetherChain(
+                                        pending, gen, store,
+                                        maxAttempts = 1, allowAutoScan = false,
+                                        sessionOnly = true,
+                                    )
+                                } catch (e: AetherCancelled) {
+                                    break
+                                } catch (e: Exception) {
+                                    store.appendDiagnostic(
+                                        "watchdog reverse: aether leg failed " +
+                                            "attempt=$attempt: " +
+                                            Redact.text(e.message ?: "")
+                                    )
+                                    null
+                                } ?: continue
+                                val newChain = restarted.first
+                                if (!TunnelBus.isCurrent(gen)) {
+                                    newChain.stop()
+                                    break
+                                }
+                                val legProbe = probeReverseTwoTargets(
+                                    host, auth, newChain.socksPort, pending, testMode,
+                                )
+                                val ip = legProbe.publicIp
+                                if (ip == null) {
+                                    store.appendDiagnostic(
+                                        "watchdog reverse: windscribe leg failed " +
+                                            "attempt=$attempt: ${legProbe.error}"
+                                    )
+                                    newChain.stop()
+                                    continue
+                                }
+                                val started = runCatching {
+                                    if (server == null) {
+                                        server = Libbox.newCommandServer(this, this)
+                                            .also { it.start() }
+                                    }
+                                    val config = SingBoxConfig.build(
+                                        hosts = listOf(host),
+                                        creds = creds,
+                                        allowLan = pending.allowLan,
+                                        logPath = store.engineLogFile().absolutePath,
+                                        cachePath = store.cacheFile().absolutePath,
+                                        proxyPort = if (testMode) pending.testProxyPort else 443,
+                                        proxyTls = !testMode,
+                                        aetherSocksPort = newChain.socksPort,
+                                        reverseCombined = true,
+                                    )
+                                    server!!.startOrReloadService(
+                                        config.toString(), OverrideOptions(),
+                                    )
+                                    if (!TunnelBus.isCurrent(gen)) {
+                                        runCatching { server?.closeService() }
+                                        error("cancelled")
+                                    }
+                                }.isSuccess
+                                if (started) {
+                                    aetherChain = newChain
+                                    recovered = ip
+                                    store.appendDiagnostic(
+                                        "watchdog reverse: reconnected same host=" +
+                                            "${host.hostname} exit=$ip attempt=$attempt"
+                                    )
+                                    break
+                                }
+                                newChain.stop()
+                            }
+                            if (!TunnelBus.isCurrent(gen)) break
+                            if (recovered == null) {
+                                Thread { shutdown(toDisconnected = false) }
+                                    .apply { isDaemon = true }.start()
+                                TunnelBus.force(
+                                    ConnectionState.Failed(
+                                        pending.centerKey,
+                                        if (store.language == "en") {
+                                            "Reverse combination dropped and " +
+                                                "reconnecting to the same server failed; connect again"
+                                        } else {
+                                            "ترکیب معکوس قطع شد و اتصال مجدد به همان " +
+                                                "سرور هم موفق نبود؛ دوباره وصل شو"
+                                        },
+                                        TunnelMode.AETHER_WINDSCRIBE,
+                                    )
+                                )
+                                break
+                            }
+                            failures = 0
+                            TunnelBus.transition(
+                                ConnectionState.Connected(
+                                    pending.centerKey, recovered, sinceMs,
+                                    viaAether = true,
+                                    mode = TunnelMode.AETHER_WINDSCRIBE,
+                                )
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    // The watchdog must never die silently and leave a
+                    // false Connected on screen (beta.18 risk).
+                    if (!TunnelBus.isCurrent(gen)) break
+                    store.appendDiagnostic(
+                        "watchdog reverse: loop error " +
+                            "${e.javaClass.simpleName}: ${Redact.text(e.message ?: "")}; continuing"
+                    )
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
                 }
             }
         }.apply { isDaemon = true; name = "badban-watchdog-reverse" }.start()
+    }
+
+    /** Two independent exit-IP targets through the same pinned
+     *  host; either answering proves the chain is alive. */
+    private fun probeReverseTwoTargets(
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        socksPort: Int,
+        pending: PendingConfig.Config,
+        testMode: Boolean,
+    ): HostProbe {
+        val first = probeReverseOne(host, auth, socksPort, pending, testMode)
+        if (first.publicIp != null) return first
+        val second = probeReverseOne(
+            host, auth, socksPort, pending, testMode,
+            targetHost = "www.cloudflare.com", targetPath = "/cdn-cgi/trace",
+        )
+        return if (second.publicIp != null) second else first
     }
 
     /**
@@ -1350,12 +1440,17 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         store: Store,
         maxAttempts: Int = Int.MAX_VALUE,
         allowAutoScan: Boolean = true,
+        sessionOnly: Boolean = false,
     ): Pair<AetherChain, WarpTrace> {
         val protocol = pending.aetherProtocol
         val strongWg = protocol == AetherProtocol.WIREGUARD && pending.wgStrong
         val manualEndpoint = pending.aetherEndpoint
         if (allowAutoScan) autoScanIfNeeded(pending, gen, store)
         val ladder = when {
+            // beta.19 watchdog reconnect: exactly the attempt that
+            // connected this session, nothing else.
+            sessionOnly && pending.sessionAttempt != null ->
+                listOf(pending.sessionAttempt!!)
             pending.testWgAttempts != null -> pending.testWgAttempts!!
             strongWg -> AetherPolicy.buildWgStrongAttempts(
                 pending.wgEndpoints.ifEmpty {
@@ -1376,7 +1471,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             )
         }
         val winnerKey = smartWinnerKey(protocol)
-        val winner = if (pending.testWgAttempts != null) {
+        val winner = if (pending.testWgAttempts != null || sessionOnly) {
             null
         } else {
             store.smartWinner(winnerKey)
@@ -1408,19 +1503,34 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 "winner=${winner?.comboLabel() ?: "none"}",
         )
         var lastError: Exception? = null
+        // beta.19: hard overall connect budget. MASQUE HTTP/2 on
+        // Emad's network waited minutes with no error because the
+        // ladder had no total bound (scan 75s + up to 7 attempts).
+        val budgetMs = AetherPolicy.connectBudgetMs(protocol)
+        val ladderStartedMs = System.currentTimeMillis()
         attempts.forEachIndexed { index, attempt ->
             if (!TunnelBus.isCurrent(gen)) throw AetherCancelled()
+            val elapsedMs = System.currentTimeMillis() - ladderStartedMs
+            if (index > 0 && budgetMs - elapsedMs < 12_000L) {
+                store.appendDiagnostic(
+                    "smart-engine budget spent protocol=${protocol.key} " +
+                        "elapsedMs=$elapsedMs budgetMs=$budgetMs; stopping ladder"
+                )
+                return@forEachIndexed
+            }
             val isWinnerAttempt = winner != null && index == 0
             val label = if (fa) {
                 "تلاش ${index + 1}/${attempts.size} · " +
                     "${attempt.endpoint ?: "اسکن خودکار"} · " +
                     attempt.comboLabel() +
-                    if (isWinnerAttempt) " · برنده قبلی" else ""
+                    if (isWinnerAttempt) " · برنده قبلی" else "" +
+                    " · ${elapsedMs / 1000}/${budgetMs / 1000}ث"
             } else {
                 "Attempt ${index + 1}/${attempts.size} · " +
                     "${attempt.endpoint ?: "auto-scan"} · " +
                     attempt.comboLabel() +
-                    if (isWinnerAttempt) " · saved winner" else ""
+                    if (isWinnerAttempt) " · saved winner" else "" +
+                    " · ${elapsedMs / 1000}/${budgetMs / 1000}s"
             }
             store.appendDiagnostic("smart-engine $label")
             android.util.Log.i("BadbanTunnel", "smart-engine $label")
@@ -1441,8 +1551,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     else ->
                         AetherPolicy.smartAttemptDeadlineMs(
                             protocol, candidate.hasIdentity(),
+                            firstAttempt = index == 0,
                         )
-                }
+                }.coerceAtMost(
+                    (budgetMs - (System.currentTimeMillis() - ladderStartedMs))
+                        .coerceAtLeast(12_000L)
+                )
                 val trace = candidate.startProtocol(
                     protocol = protocol,
                     endpoint = attempt.endpoint,
@@ -1486,6 +1600,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 if (attempt.endpoint != null) {
                     pending.aetherEndpoint = attempt.endpoint
                 }
+                // Freeze the winning attempt for watchdog reconnects.
+                pending.sessionAttempt = attempt
                 return candidate to trace
             } catch (e: AetherCancelled) {
                 candidate.stop()
@@ -1521,7 +1637,9 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         if (pending.testProxyIp == null) store.clearSmartWinner(winnerKey)
         throw AetherException(
             "smart engine failed protocol=${protocol.key} after " +
-                "${attempts.size} attempts: " +
+                "${attempts.size} attempts in " +
+                "${(System.currentTimeMillis() - ladderStartedMs) / 1000}s " +
+                "(budget ${budgetMs / 1000}s): " +
                 Redact.text(lastError?.message ?: "no attempt")
         )
     }
@@ -1548,77 +1666,121 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         )
         server!!.startOrReloadService(config.toString(), OverrideOptions())
     }
-
-    /** Watchdog for Aether-only: probe the WARP exit through the
-     *  SOCKS5; on confirmed death restart direct Aether (h2, then
-     *  h3) and reload the engine. No Windscribe leg exists here, so
-     *  there is no TCP-only fallback to pretend with. */
+    /** Watchdog for Aether-only (beta.19 stability-first): probe
+     *  the WARP exit through the SOCKS5 (domain trace, then
+     *  IP-literal trace with no in-tunnel DNS). Transient failures
+     *  ride out on the same tunnel; only a dead Aether process or
+     *  ~3 minutes of consecutive failures restart the SAME
+     *  protocol/endpoint/combo. Session IP stays pinned. */
     private fun startWatchdogAetherOnly(
         pending: PendingConfig.Config, initialIp: String, sinceMs: Long, gen: Long,
     ) {
         Thread {
             val store = Store(this)
-            var currentIp = initialIp
+            val sessionIp = initialIp
             var failures = 0
             while (TunnelBus.isCurrent(gen)) {
-                if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
-                if (!TunnelBus.isCurrent(gen)) break
-                if (TunnelBus.state.value !is ConnectionState.Connected) break
-                var probeIp = probeAetherIp()
-                if (probeIp == null) {
-                    failures++
-                    if (WatchdogPolicy.decide(null, currentIp, failures) ==
-                        WatchdogPolicy.Action.CONFIRM_FAILURE
-                    ) {
-                        if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
-                        if (!TunnelBus.isCurrent(gen)) break
-                        probeIp = probeAetherIp()
-                        if (probeIp == null) failures++
-                    }
-                } else {
-                    failures = 0
-                }
-                when (WatchdogPolicy.decide(probeIp, currentIp, failures)) {
-                    WatchdogPolicy.Action.HEALTHY,
-                    WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
-                    WatchdogPolicy.Action.UPDATE_IP -> {
-                        val newIp = probeIp!!
+                try {
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
+                    if (!TunnelBus.isCurrent(gen)) break
+                    if (TunnelBus.state.value !is ConnectionState.Connected) break
+                    val chain = aetherChain
+                    val processDead = chain == null || !chain.isAlive()
+                    val probe = if (!processDead) probeAetherOutcome() else null
+                    val probeIp = probe?.first
+                    if (probeIp == null && !processDead) {
+                        failures++
                         store.appendDiagnostic(
-                            "watchdog aether-only: exit IP changed $currentIp -> $newIp"
+                            "watchdog aether-only: probe failed $failures/" +
+                                "${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                "error=${probe?.second}"
                         )
-                        currentIp = newIp
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, newIp, sinceMs,
-                                viaAether = true, mode = TunnelMode.AETHER_ONLY,
+                        if (failures < WatchdogPolicy.FAILURES_BEFORE_RECONNECT) {
+                            if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
+                            if (!TunnelBus.isCurrent(gen)) break
+                            val confirm = probeAetherOutcome()
+                            if (confirm.first == null) {
+                                failures++
+                                store.appendDiagnostic(
+                                    "watchdog aether-only: confirm probe failed " +
+                                        "$failures/${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                        "error=${confirm.second}"
+                                )
+                            } else {
+                                store.appendDiagnostic(
+                                    "watchdog aether-only: recovered after $failures " +
+                                        "failed probes on the SAME tunnel ip=${confirm.first} " +
+                                        "(no reconnect, no IP change)"
+                                )
+                                failures = 0
+                                continue
+                            }
+                        }
+                    } else if (probeIp != null) {
+                        if (failures > 0) {
+                            store.appendDiagnostic(
+                                "watchdog aether-only: recovered after $failures " +
+                                    "failed probes on the SAME tunnel ip=$probeIp " +
+                                    "(no reconnect, no IP change)"
                             )
-                        )
-                    }
-                    WatchdogPolicy.Action.RECONNECT -> {
-                        val recovered = reconnectAetherOnly(pending, store, gen)
-                        if (!TunnelBus.isCurrent(gen)) break
-                        if (recovered == null) break // Failed already reported
-                        currentIp = recovered
+                        }
                         failures = 0
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, recovered, sinceMs,
-                                viaAether = true, mode = TunnelMode.AETHER_ONLY,
-                            )
-                        )
                     }
+                    val action = if (processDead) {
+                        WatchdogPolicy.Action.RECONNECT
+                    } else {
+                        WatchdogPolicy.decide(probeIp, sessionIp, failures)
+                    }
+                    when (action) {
+                        WatchdogPolicy.Action.HEALTHY,
+                        WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
+                        WatchdogPolicy.Action.PROVIDER_ROTATED_IP -> {
+                            store.appendDiagnostic(
+                                "watchdog aether-only: provider rotated exit for new " +
+                                    "connections sessionIp=$sessionIp probeIp=$probeIp; " +
+                                    "tunnel kept, no reconnect"
+                            )
+                        }
+                        WatchdogPolicy.Action.RECONNECT -> {
+                            store.appendDiagnostic(
+                                "watchdog aether-only: reconnecting SAME " +
+                                    "protocol=${pending.aetherProtocol.key} " +
+                                    "endpoint=${pending.sessionAttempt?.endpoint ?: pending.aetherEndpoint ?: "scan"} " +
+                                    "reason=" + if (processDead) "aether process dead"
+                                    else "$failures consecutive probe failures"
+                            )
+                            val recovered = reconnectAetherOnly(pending, store, gen)
+                            if (!TunnelBus.isCurrent(gen)) break
+                            if (recovered == null) break // Failed already reported
+                            failures = 0
+                            TunnelBus.transition(
+                                ConnectionState.Connected(
+                                    pending.centerKey, recovered, sinceMs,
+                                    viaAether = true, mode = TunnelMode.AETHER_ONLY,
+                                )
+                            )
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (!TunnelBus.isCurrent(gen)) break
+                    store.appendDiagnostic(
+                        "watchdog aether-only: loop error " +
+                            "${e.javaClass.simpleName}: ${Redact.text(e.message ?: "")}; continuing"
+                    )
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
                 }
             }
         }.apply { isDaemon = true; name = "badban-watchdog-aether" }.start()
     }
 
-    private fun probeAetherIp(): String? {
-        val chain = aetherChain ?: return null
-        if (!chain.isAlive()) return null
+    /** (exitIp, error) through the live Aether SOCKS5. */
+    private fun probeAetherOutcome(): Pair<String?, String?> {
+        val chain = aetherChain ?: return null to "aether chain missing"
+        if (!chain.isAlive()) return null to "aether process dead"
         return runCatching {
-            val trace = SocksProbe.warpTrace(chain.socksPort, 10_000, probeSockets)
-            if (trace.warpOn) trace.ip else null
-        }.getOrNull()
+            val trace = SocksProbe.warpTraceStable(chain.socksPort, 10_000, probeSockets)
+            if (trace.warpOn) trace.ip to null else null to "warp=off ip=${trace.ip}"
+        }.getOrElse { null to "${it.javaClass.simpleName}: ${Redact.text(it.message ?: "")}" }
     }
 
     private fun reconnectAetherOnly(
@@ -1638,13 +1800,13 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
             run {
                 if (!TunnelBus.isCurrent(gen)) return null
-                // Strong WG reconnects through a bounded slice of
-                // the same chain (first attempts), plain protocols
-                // keep the single beta.14 attempt.
+                // beta.19: reconnect repeats exactly the session
+                // attempt (same endpoint/combo), never a ladder.
                 val startedChain = try {
                     startAetherChain(
                         pending, gen, store,
-                        maxAttempts = 4, allowAutoScan = false,
+                        maxAttempts = 1, allowAutoScan = false,
+                        sessionOnly = true,
                     )
                 } catch (e: AetherCancelled) {
                     return null
@@ -1748,7 +1910,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         return Triple(null, null, lastError)
     }
 
-    private fun probeOne(host: SingBoxConfig.ResolvedHost, auth: String): HostProbe {
+    private fun probeOne(
+        host: SingBoxConfig.ResolvedHost,
+        auth: String,
+        targetHost: String = "api.ipify.org",
+        targetPath: String = "/",
+    ): HostProbe {
         val startedNs = System.nanoTime()
         fun elapsedMs() = (System.nanoTime() - startedNs) / 1_000_000
         val opened = mutableListOf<java.net.Socket>()
@@ -1765,8 +1932,8 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             ssl.startHandshake()
             val out = ssl.outputStream
             out.write(
-                ("CONNECT api.ipify.org:443 HTTP/1.1\r\n" +
-                    "Host: api.ipify.org:443\r\n" +
+                ("CONNECT $targetHost:443 HTTP/1.1\r\n" +
+                    "Host: $targetHost:443\r\n" +
                     "Proxy-Authorization: Basic $auth\r\n" +
                     "Proxy-Connection: keep-alive\r\n\r\n")
                     .toByteArray(Charsets.US_ASCII)
@@ -1786,13 +1953,16 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
             if (!statusLine.contains(" 200")) {
                 return HostProbe(host, null, elapsedMs(), "${host.hostname} CONNECT $statusLine")
             }
-            val inner = factory.createSocket(ssl, "api.ipify.org", 443, true)
+            val inner = factory.createSocket(ssl, targetHost, 443, true)
                 as javax.net.ssl.SSLSocket
             opened += inner; probeSockets += inner
             inner.soTimeout = 4_000
+            inner.sslParameters = inner.sslParameters.apply {
+                endpointIdentificationAlgorithm = "HTTPS"
+            }
             inner.startHandshake()
             inner.outputStream.write(
-                ("GET / HTTP/1.1\r\nHost: api.ipify.org\r\n" +
+                ("GET $targetPath HTTP/1.1\r\nHost: $targetHost\r\n" +
                     "User-Agent: Badban/2.0\r\nConnection: close\r\n\r\n")
                     .toByteArray(Charsets.US_ASCII)
             )
@@ -1816,16 +1986,19 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
 
     /**
-     * Connection watchdog: every 30s a light probe through the SAME
-     * pinned host (fresh CONNECT+TLS; existing app connections are
-     * untouched and the host never switches).
-     * - Same exit IP: healthy.
-     * - Different exit IP: Windscribe rotated it server-side; update
-     *   the displayed IP, keep the tunnel up.
-     * - Two consecutive probe failures: the tunnel is dead even if it
-     *   still looks connected — reconnect to the same pinned host
-     *   with backoff (max 5 attempts), showing Reconnecting, and
-     *   only then report Failed honestly. Never a false Connected.
+     * Connection watchdog (beta.19 stability-first): probe the
+     * SAME pinned host every 30s with two independent targets.
+     * - Any answer: healthy; the session IP stays pinned even if
+     *   the provider rotated the exit for new connections (logged
+     *   honestly, never a reconnect for it).
+     * - Failures ride out on the same tunnel for ~3 minutes of
+     *   consecutive failures (transient loss, network switch,
+     *   Doze, probe-target outage) -- no periodic reconnect, no
+     *   reselection, no mid-session fallback that would change
+     *   the exit IP (beta.18's live Aether->TCP fallback did).
+     * - A dead Aether process, or persistent failure, reconnects
+     *   to the SAME host/endpoint/combo/chain with patient
+     *   backoff, showing Reconnecting; only then Failed honestly.
      */
     private fun startWatchdog(
         pending: PendingConfig.Config,
@@ -1841,201 +2014,248 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 .toByteArray(Charsets.UTF_8),
             android.util.Base64.NO_WRAP,
         )
+        val testMode = BuildConfig.DEBUG && pending.testProxyIp != null &&
+            pending.testProxyPort > 0
         Thread {
             val store = Store(this)
-            var currentIp = initialIp
-            var viaAether = initialViaAether
-            var fallback = initialFallback
+            val sessionIp = initialIp
+            val viaAether = initialViaAether
+            val fallback = initialFallback
             var failures = 0
             while (TunnelBus.isCurrent(gen)) {
-                if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
-                if (!TunnelBus.isCurrent(gen)) break
-                if (TunnelBus.state.value !is ConnectionState.Connected) break
-                var probeIp = probeCurrentIp(viaAether, host, auth)
-                if (probeIp == null) {
-                    failures++
-                    if (WatchdogPolicy.decide(null, currentIp, failures) ==
-                        WatchdogPolicy.Action.CONFIRM_FAILURE
-                    ) {
-                        if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
-                        if (!TunnelBus.isCurrent(gen)) break
-                        probeIp = probeCurrentIp(viaAether, host, auth)
-                        if (probeIp == null) failures++
+                try {
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.PROBE_INTERVAL_MS)) break
+                    if (!TunnelBus.isCurrent(gen)) break
+                    if (TunnelBus.state.value !is ConnectionState.Connected) break
+                    val processDead = viaAether &&
+                        (aetherChain == null || aetherChain?.isAlive() != true)
+                    var probe = if (!processDead) {
+                        probeCurrentOutcome(pending, viaAether, host, auth, testMode)
+                    } else {
+                        null to "aether process dead"
                     }
-                } else {
-                    failures = 0
-                }
-                when (WatchdogPolicy.decide(probeIp, currentIp, failures)) {
-                    WatchdogPolicy.Action.HEALTHY -> Unit
-                    WatchdogPolicy.Action.UPDATE_IP -> {
-                        val newIp = probeIp!!
+                    if (probe.first == null && !processDead) {
+                        failures++
                         store.appendDiagnostic(
-                            "watchdog: exit IP changed $currentIp -> $newIp " +
-                                "via pinned host ${host.hostname} viaAether=$viaAether"
+                            "watchdog: probe failed $failures/" +
+                                "${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                "host=${host.hostname} viaAether=$viaAether error=${probe.second}"
                         )
-                        currentIp = newIp
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, newIp, sinceMs,
-                                viaAether = viaAether, fallback = fallback,
+                        if (failures < WatchdogPolicy.FAILURES_BEFORE_RECONNECT) {
+                            if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
+                            if (!TunnelBus.isCurrent(gen)) break
+                            probe = probeCurrentOutcome(
+                                pending, viaAether, host, auth, testMode,
                             )
-                        )
-                    }
-                    WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
-                    WatchdogPolicy.Action.RECONNECT -> {
-                        // In Aether mode, first try the live fallback:
-                        // if the Windscribe leg itself is still alive,
-                        // reload sing-box TCP-only and keep the tunnel
-                        // up instead of dropping everything.
-                        val fallbackIp = if (viaAether) {
-                            fallbackToTcp(pending, host, auth, gen)
-                        } else {
-                            null
+                            if (probe.first == null) {
+                                failures++
+                                store.appendDiagnostic(
+                                    "watchdog: confirm probe failed $failures/" +
+                                        "${WatchdogPolicy.FAILURES_BEFORE_RECONNECT} " +
+                                        "error=${probe.second}"
+                                )
+                            }
                         }
-                        if (!TunnelBus.isCurrent(gen)) break
-                        if (fallbackIp != null) {
-                            viaAether = false
-                            fallback = true
-                            currentIp = fallbackIp
+                    }
+                    if (probe.first != null) {
+                        if (failures > 0) {
+                            store.appendDiagnostic(
+                                "watchdog: recovered after $failures failed probes " +
+                                    "on the SAME tunnel host=${host.hostname} " +
+                                    "ip=${probe.first} (no reconnect, no IP change)"
+                            )
+                        }
+                        failures = 0
+                    }
+                    val action = if (processDead) {
+                        WatchdogPolicy.Action.RECONNECT
+                    } else {
+                        WatchdogPolicy.decide(probe.first, sessionIp, failures)
+                    }
+                    when (action) {
+                        WatchdogPolicy.Action.HEALTHY,
+                        WatchdogPolicy.Action.CONFIRM_FAILURE -> Unit
+                        WatchdogPolicy.Action.PROVIDER_ROTATED_IP -> {
+                            store.appendDiagnostic(
+                                "watchdog: provider rotated exit for new connections " +
+                                    "sessionIp=$sessionIp probeIp=${probe.first} " +
+                                    "host=${host.hostname} viaAether=$viaAether; " +
+                                    "tunnel kept, no reconnect"
+                            )
+                        }
+                        WatchdogPolicy.Action.RECONNECT -> {
+                            store.appendDiagnostic(
+                                "watchdog: reconnecting SAME host=${host.hostname} " +
+                                    "viaAether=$viaAether reason=" +
+                                    if (processDead) "aether process dead"
+                                    else "$failures consecutive probe failures"
+                            )
+                            val recovered = reconnectSameHost(
+                                pending, host, auth, gen, viaAether, testMode,
+                            )
+                            if (!TunnelBus.isCurrent(gen)) break
+                            if (recovered == null) break // Failed already reported
                             failures = 0
-                            store.recordAetherFailure(pending.centerKey)
                             TunnelBus.transition(
                                 ConnectionState.Connected(
-                                    pending.centerKey, fallbackIp, sinceMs,
-                                    viaAether = false, fallback = true,
+                                    pending.centerKey, recovered, sinceMs,
+                                    viaAether = viaAether, fallback = fallback,
+                                    mode = if (viaAether) {
+                                        TunnelMode.WINDSCRIBE_AETHER
+                                    } else {
+                                        TunnelMode.WINDSCRIBE_TCP
+                                    },
                                 )
                             )
-                            continue
                         }
-                        val recovered = reconnectSameHost(pending, host, auth, gen)
-                        if (!TunnelBus.isCurrent(gen)) break
-                        if (recovered == null) break // Failed already reported
-                        currentIp = recovered.first
-                        viaAether = recovered.second
-                        fallback = recovered.third
-                        failures = 0
-                        TunnelBus.transition(
-                            ConnectionState.Connected(
-                                pending.centerKey, recovered.first, sinceMs,
-                                viaAether = viaAether, fallback = fallback,
-                            )
-                        )
                     }
+                } catch (e: Exception) {
+                    if (!TunnelBus.isCurrent(gen)) break
+                    store.appendDiagnostic(
+                        "watchdog: loop error ${e.javaClass.simpleName}: " +
+                            "${Redact.text(e.message ?: "")}; continuing"
+                    )
+                    if (!sleepWhileCurrent(gen, WatchdogPolicy.CONFIRM_DELAY_MS)) break
                 }
             }
         }.apply { isDaemon = true; name = "badban-watchdog" }.start()
     }
 
-    /** Watchdog probe for the current mode: through Aether's SOCKS5
-     *  (WARP trace) in Aether mode, else the pinned-host CONNECT
-     *  probe. Null means the current exit path did not answer. */
-    private fun probeCurrentIp(
+    /** (exitIp, error) for the current mode: WARP trace through
+     *  Aether (domain, then IP-literal), else the pinned-host
+     *  CONNECT probe against two independent targets. In the
+     *  emulator test the mock proxy answers instead. */
+    private fun probeCurrentOutcome(
+        pending: PendingConfig.Config,
         viaAether: Boolean,
         host: SingBoxConfig.ResolvedHost,
         auth: String,
-    ): String? {
-        if (!viaAether) return probeOne(host, auth).publicIp
-        val chain = aetherChain ?: return null
-        if (!chain.isAlive()) return null
-        return runCatching {
-            val trace = SocksProbe.warpTrace(chain.socksPort, 10_000, probeSockets)
-            if (trace.warpOn) trace.ip else null
-        }.getOrNull()
-    }
-
-    /** Live Aether -> TCP-only fallback without dropping the TUN:
-     *  probe the Windscribe leg, reload sing-box with the http
-     *  outbound config, stop the Aether chain. Returns the
-     *  Windscribe exit IP, or null when the leg itself is dead (the
-     *  caller then does the full same-host reconnect). */
-    private fun fallbackToTcp(
-        pending: PendingConfig.Config,
-        host: SingBoxConfig.ResolvedHost,
-        auth: String,
-        gen: Long,
-    ): String? {
-        val store = Store(this)
-        val ip = probeOne(host, auth).publicIp ?: return null
-        if (!TunnelBus.isCurrent(gen)) return null
-        val reloaded = runCatching {
-            val config = SingBoxConfig.build(
-                hosts = listOf(host),
-                creds = pending.creds!!,
-                allowLan = pending.allowLan,
-                logPath = store.engineLogFile().absolutePath,
-                cachePath = store.cacheFile().absolutePath,
-            )
-            server!!.startOrReloadService(config.toString(), OverrideOptions())
-        }.isSuccess
-        if (!reloaded) return null
-        runCatching { aetherChain?.stop() }
-        aetherChain = null
-        store.appendDiagnostic(
-            "watchdog: aether path dead, live fallback to TCP-only ip=$ip"
+        testMode: Boolean,
+    ): Pair<String?, String?> {
+        if (viaAether) return probeAetherOutcome()
+        if (testMode) return probeMockProxy(pending.testProxyPort)
+        val first = probeOne(host, auth)
+        if (first.publicIp != null) return first.publicIp to null
+        val second = probeOne(
+            host, auth,
+            targetHost = "www.cloudflare.com", targetPath = "/cdn-cgi/trace",
         )
-        android.util.Log.w("BadbanTunnel", "aether dead, live TCP-only fallback")
-        return ip
+        return if (second.publicIp != null) {
+            second.publicIp to null
+        } else {
+            null to "${first.error} | ${second.error}"
+        }
     }
 
-    /** Reconnects to the same pinned host only. Returns
-     *  (exitIp, viaAether, fallback), or null after reporting
-     *  Failed. Aether is retried first when enabled; its failure
-     *  still falls back to TCP-only. */
+    /** Emulator-test probe: plain CONNECT through the local mock
+     *  proxy; the session IP in test mode is 127.0.0.1 by design. */
+    private fun probeMockProxy(port: Int): Pair<String?, String?> =
+        runCatching {
+            java.net.Socket().use { socket ->
+                socket.connect(java.net.InetSocketAddress("127.0.0.1", port), 4_000)
+                socket.soTimeout = 4_000
+                socket.getOutputStream().write(
+                    ("CONNECT example.test:80 HTTP/1.1\r\n" +
+                        "Host: example.test:80\r\n\r\n")
+                        .toByteArray(Charsets.US_ASCII)
+                )
+                socket.getOutputStream().flush()
+                val header = StringBuilder()
+                val input = socket.getInputStream()
+                while (header.length < 4096) {
+                    val b = input.read()
+                    if (b < 0) break
+                    header.append(b.toChar())
+                    if (header.endsWith("\r\n\r\n")) break
+                }
+                check(header.contains(" 200")) { "mock CONNECT $header" }
+                "127.0.0.1" to null
+            }
+        }.getOrElse {
+            null to "${it.javaClass.simpleName}: ${Redact.text(it.message ?: "")}"
+        }
+
+    /** Reconnects to the same pinned host and the same chain
+     *  shape only. beta.19: NO mid-session fallback to a
+     *  different exit (that changed the IP under live sessions);
+     *  if the Aether leg cannot come back, attempts continue
+     *  with patient backoff and then fail honestly. Returns the
+     *  exit IP, or null after reporting Failed. */
     private fun reconnectSameHost(
         pending: PendingConfig.Config,
         host: SingBoxConfig.ResolvedHost,
         auth: String,
         gen: Long,
-    ): Triple<String, Boolean, Boolean>? {
+        viaAether: Boolean,
+        testMode: Boolean,
+    ): String? {
         val store = Store(this)
         for (attempt in 1..WatchdogPolicy.MAX_RECONNECT_ATTEMPTS) {
             if (!TunnelBus.isCurrent(gen)) return null
-            TunnelBus.transition(ConnectionState.Reconnecting(pending.centerKey, attempt, pending.mode))
+            TunnelBus.transition(
+                ConnectionState.Reconnecting(pending.centerKey, attempt, pending.mode)
+            )
             store.appendDiagnostic(
-                "watchdog: tunnel dead, reconnect attempt $attempt to pinned ${host.hostname}"
+                "watchdog: reconnect attempt $attempt to pinned ${host.hostname} " +
+                    "viaAether=$viaAether (same host, same chain)"
             )
             runCatching { server?.closeService() }
             runCatching { aetherChain?.stop() }
             aetherChain = null
             if (!sleepWhileCurrent(gen, WatchdogPolicy.backoffMs(attempt))) return null
-            val probe = probeOne(host, auth)
-            val windscribeIp = probe.publicIp ?: continue
-            var exitIp = windscribeIp
-            var viaAether = false
-            var fallback = false
+            if (!viaAether && !testMode) {
+                val probe = probeOne(host, auth)
+                if (probe.publicIp == null) {
+                    val second = probeOne(
+                        host, auth,
+                        targetHost = "www.cloudflare.com",
+                        targetPath = "/cdn-cgi/trace",
+                    )
+                    if (second.publicIp == null) {
+                        store.appendDiagnostic(
+                            "watchdog: pinned host still unreachable attempt=$attempt " +
+                                "error=${probe.error}"
+                        )
+                        continue
+                    }
+                }
+            }
             var chain: AetherChain? = null
-            if (pending.mode == TunnelMode.WINDSCRIBE_AETHER) {
+            var exitIp: String? = null
+            if (viaAether) {
                 val candidate = AetherChain(this) { store.appendDiagnostic(it) }
                 try {
                     val trace = candidate.start(
                         proxyIp = host.ipv4,
-                        proxyPort = 443,
+                        proxyPort = if (testMode) pending.testProxyPort else 443,
                         proxyHostname = host.hostname,
-                        proxyTls = true,
+                        proxyTls = !testMode,
                         creds = pending.creds!!,
                         deadlineMs = AetherPolicy.deadlineMs(candidate.hasIdentity()),
                         isCurrent = { TunnelBus.isCurrent(gen) },
                         socketRegistry = probeSockets,
                     )
                     chain = candidate
-                    aetherChain = candidate
-                    viaAether = true
                     exitIp = trace.ip
                     store.clearAetherFailure()
                 } catch (e: AetherCancelled) {
                     return null
                 } catch (e: Exception) {
-                    fallback = true
-                    store.recordAetherFailure(pending.centerKey)
+                    candidate.stop()
                     store.appendDiagnostic(
-                        "watchdog: aether failed on reconnect, TCP-only fallback: " +
+                        "watchdog: aether leg failed attempt=$attempt " +
+                            "(no fallback, exit IP must not change): " +
                             Redact.text(e.message ?: e.javaClass.simpleName)
                     )
+                    continue
                 }
+            } else {
+                exitIp = probeCurrentOutcome(
+                    pending, false, host, auth, testMode,
+                ).first ?: continue
             }
             if (!TunnelBus.isCurrent(gen)) {
                 chain?.stop()
-                if (aetherChain === chain) aetherChain = null
                 return null
             }
             val started = runCatching {
@@ -2048,30 +2268,31 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     allowLan = pending.allowLan,
                     logPath = store.engineLogFile().absolutePath,
                     cachePath = store.cacheFile().absolutePath,
+                    proxyPort = if (testMode) pending.testProxyPort else 443,
+                    proxyTls = !testMode,
                     aetherSocksPort = chain?.socksPort,
                 )
                 server!!.startOrReloadService(config.toString(), OverrideOptions())
                 if (!TunnelBus.isCurrent(gen)) {
-                    // Disconnect won during reconnect: engine down.
                     runCatching { server?.closeService() }
-                    chain?.stop()
-                    if (aetherChain === chain) aetherChain = null
                     error("cancelled")
                 }
             }.isSuccess
-            if (started) {
+            if (started && exitIp != null) {
+                aetherChain = chain
                 store.appendDiagnostic(
                     "watchdog: reconnected to ${host.hostname} ip=$exitIp " +
-                        "viaAether=$viaAether fallback=$fallback attempt=$attempt"
+                        "viaAether=$viaAether attempt=$attempt"
                 )
-                return Triple(exitIp, viaAether, fallback)
+                return exitIp
             }
             chain?.stop()
-            if (aetherChain === chain) aetherChain = null
         }
         if (TunnelBus.isCurrent(gen)) {
-            store.appendDiagnostic("watchdog: reconnect failed after " +
-                "${WatchdogPolicy.MAX_RECONNECT_ATTEMPTS} attempts to ${host.hostname}")
+            store.appendDiagnostic(
+                "watchdog: reconnect failed after " +
+                    "${WatchdogPolicy.MAX_RECONNECT_ATTEMPTS} attempts to ${host.hostname}"
+            )
             Thread { shutdown(toDisconnected = false) }
                 .apply { isDaemon = true }.start()
             TunnelBus.force(
@@ -2082,6 +2303,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                     } else {
                         "اتصال قطع شد و اتصال مجدد به همان سرور هم موفق نبود؛ دوباره وصل شو"
                     },
+                    pending.mode,
                 )
             )
         }
@@ -2229,6 +2451,15 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
         // guards below are belt-and-braces only.
         val cm = getSystemService(ConnectivityManager::class.java)
         val cb = object : ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: Network) {
+                // beta.19: network switches are a prime suspect in
+                // mid-session drops; log them with a timestamp.
+                runCatching {
+                    Store(this@TunnelService).appendDiagnostic(
+                        "network available (underlying network changed/returned)"
+                    )
+                }
+            }
             override fun onLinkPropertiesChanged(network: Network, lp: LinkProperties) {
                 val caps = cm.getNetworkCapabilities(network)
                 if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) return
@@ -2239,6 +2470,12 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
                 listener.updateDefaultInterface(name, index, false, false)
             }
             override fun onLost(network: Network) {
+                runCatching {
+                    Store(this@TunnelService).appendDiagnostic(
+                        "network lost (underlying network dropped; tunnel rides out " +
+                            "on the same session, watchdog grace applies)"
+                    )
+                }
                 listener.updateDefaultInterface("", -1, false, false)
             }
         }
@@ -2321,6 +2558,11 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
 
     // --- CommandServerHandler ---
     override fun serviceStop() {
+        runCatching {
+            Store(this).appendDiagnostic(
+                "sing-box engine stopped (serviceStop callback); tunnel down"
+            )
+        }
         TunnelBus.invalidate()
         Thread { shutdown(toDisconnected = true) }
             .apply { isDaemon = true }.start()
@@ -2337,6 +2579,7 @@ class TunnelService : VpnService(), PlatformInterface, CommandServerHandler {
     companion object {
         const val ACTION_START = "app.windbro.START"
         const val ACTION_STOP = "app.windbro.STOP"
+        const val ACTION_TEST_KILL_AETHER = "app.windbro.TEST_KILL_AETHER"
         private const val CHANNEL_ID = "vpn"
         private const val NOTIFICATION_ID = 1
 
@@ -2394,6 +2637,14 @@ object PendingConfig {
         // never an Intent/disk); the service fetches proxy
         // credentials after Aether is up, through its SOCKS5.
         val authHash: String? = null,
+        // beta.19: the exact attempt (endpoint+combo) that
+        // connected this session, frozen so a watchdog reconnect
+        // repeats THAT attempt only -- never a reselect/rotation
+        // that could change gateway or exit IP mid-session.
+        var sessionAttempt: WgStrongAttempt? = null,
+        // Emulator stability test only (debug): run the real
+        // watchdog even in mock test mode.
+        val testWatchdog: Boolean = false,
     )
 
     @Volatile private var pending: Config? = null

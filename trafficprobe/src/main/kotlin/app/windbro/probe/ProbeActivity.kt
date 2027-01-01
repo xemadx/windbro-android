@@ -30,7 +30,12 @@ class ProbeActivity : Activity() {
         val mode = intent.getStringExtra(EXTRA_MODE) ?: "tcp"
         Thread {
             val result = runCatching {
-                if (mode == "aether") runAetherChecks(host) else runChecks(host, httpsHost)
+                when (mode) {
+                    "aether" -> runAetherChecks(host)
+                    // beta.19 stability: trace + UDP only, no download.
+                    "aether_light" -> runAetherChecks(host, light = true)
+                    else -> runChecks(host, httpsHost)
+                }
             }
                 .getOrElse { "ERROR host=$host ${it.javaClass.simpleName}: ${it.message}" }
             // One log line; the test reads it via shell logcat
@@ -69,7 +74,7 @@ class ProbeActivity : Activity() {
      * [host] is only a unique marker so the test can find this
      * attempt's log line.
      */
-    private fun runAetherChecks(host: String): String {
+    private fun runAetherChecks(host: String, light: Boolean = false): String {
         val fakeIp = resolveFakeIp("www.cloudflare.com")
         // Latency: three timed trace round-trips, report the median.
         val traceTimes = mutableListOf<Long>()
@@ -92,7 +97,7 @@ class ProbeActivity : Activity() {
         )
         val directWarp = directTrace.lineSequence()
             .firstOrNull { it.startsWith("warp=") }?.substringAfter("warp=")?.trim()
-        val speed = downloadSpeed()
+        val speed = if (light) "DOWN_MBPS=light" else downloadSpeed()
         return "AETHER host=$host DNS=${fakeIp.hostAddress} WARP=$warp " +
             "EXIT=$exitIp UDP=$udpOk/2 DIRECT_WARP=$directWarp " +
             "TRACE_MS=$traceMs UDP_MS=$udpMs $speed"

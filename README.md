@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.18** (versionCode 20018), branch `compose-redesign`
+- App: **2.0.0-beta.19** (versionCode 20019), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,31 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.19 — stability, MASQUE HTTP/2, tab lock, quality check (beta)
+
+- Stability first: the session IP is pinned; no urltest, no
+  periodic reselection/reconnect, no mid-session fallback that
+  changes the exit. The watchdog rides out transient probe
+  failures on the same tunnel (~3 minutes of consecutive
+  two-target failures required), logs provider-side IP rotation
+  without reconnecting, and auto-reconnects only the same
+  host/endpoint/combo/chain when a leg truly dies.
+- MASQUE HTTP/2: first smart attempts stay on the best scanned
+  endpoint with a deadline covering the core startup budget;
+  the whole connect ladder has a hard time budget (elapsed shown
+  live) and failure is a clear Persian error box with the next
+  step instead of minutes of silent waiting.
+- Tab lock: while connected/connecting on one tab, the opposite
+  tab is dimmed and disabled until disconnect.
+- Settings: «بررسی کیفیت اینترنت» measures DNS, TCP/UDP
+  ping/jitter/loss and all five transports + answered ports,
+  grades the network, and applies the best protocol+endpoint in
+  one tap. Blocked with a warning while connected.
+- Emulator proof: 4-minute MASQUE HTTP/2 stability (other-app
+  traffic every 30s, same IP, zero reconnects), killed-leg
+  auto-reconnect of the same reverse chain, tab lock both ways,
+  quality report/apply, error box, upgrade beta.18 -> beta.19.
 
 ## beta.18 — reverse-chain fix (beta)
 

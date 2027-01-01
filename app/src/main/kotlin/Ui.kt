@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.alpha
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.spring
@@ -135,6 +136,9 @@ fun WindBroApp(
     onScanCancel: () -> Unit,
     onUseEndpoint: (ScanResult) -> Unit,
     onClearEndpoint: () -> Unit,
+    onQualityStart: () -> Unit = {},
+    onQualityCancel: () -> Unit = {},
+    onQualityApply: () -> Unit = {},
 ) {
     Box(
         modifier = Modifier
@@ -172,7 +176,8 @@ fun WindBroApp(
                 Screen.SETTINGS -> SettingsScreen(
                     state, connection, onNavigate, onLanguage, onAllowLan, onSignOut,
                     onScanMode, onScanStart, onScanCancel, onUseEndpoint,
-                    onClearEndpoint,
+                    onClearEndpoint, onQualityStart, onQualityCancel,
+                    onQualityApply,
                 )
             }
         }
@@ -384,6 +389,11 @@ private fun ClientTabSwitch(
     tab: ClientTab,
     strings: Strings,
     onTab: (ClientTab) -> Unit,
+    // beta.19: while a connection is live/connecting on one tab,
+    // the opposite tab is dimmed and disabled until disconnect
+    // (Emad's order). [lockedTab] is the tab that owns the live
+    // connection; null when disconnected/failed.
+    lockedTab: ClientTab? = null,
 ) {
     BoxWithConstraints(
         modifier = Modifier
@@ -428,12 +438,14 @@ private fun ClientTabSwitch(
                 ClientTab.WINDSCRIBE to strings.tabWindscribe,
             ).forEach { (value, label) ->
                 val selected = tab == value
+                val tabEnabled = lockedTab == null || lockedTab == value
                 Box(
                     modifier = Modifier
                         .width(tabWidth)
                         .height(52.dp)
+                        .alpha(if (tabEnabled) 1f else 0.38f)
                         .clip(RoundedCornerShape(999.dp))
-                        .clickable { onTab(value) }
+                        .clickable(enabled = tabEnabled) { onTab(value) }
                         .testTag(
                             if (value == ClientTab.AETHER) "tab_aether" else "tab_windscribe"
                         )
@@ -441,7 +453,11 @@ private fun ClientTabSwitch(
                             contentDescription =
                                 if (value == ClientTab.AETHER) "aether tab" else "windscribe tab"
                             role = Role.Tab
-                            stateDescription = if (selected) "selected" else "not selected"
+                            stateDescription = when {
+                                !tabEnabled -> "disabled locked until disconnect"
+                                selected -> "selected"
+                                else -> "not selected"
+                            }
                         },
                     contentAlignment = Alignment.Center,
                 ) {
@@ -565,13 +581,50 @@ private fun ConnectSection(
                     .semantics { contentDescription = "connection detail" },
             )
         }
+    } else if (connection is ConnectionState.Failed) {
+        // beta.19: a clear, pretty Persian error box -- what
+        // happened and the next step, never a bare red line.
+        Spacer(Modifier.height(12.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth()
+                .testTag("connection_error_box")
+                .semantics { contentDescription = "connection error box" },
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.errorContainer
+                    .copy(alpha = 0.55f),
+            ),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+            ),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    strings.failed,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("connection_detail")
+                        .semantics { contentDescription = "connection detail" },
+                )
+            }
+        }
     } else {
         Spacer(Modifier.height(6.dp))
         Text(
             detail,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (connection is ConnectionState.Failed) MaterialTheme.colorScheme.error
-            else MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.testTag("connection_detail")
                 .semantics { contentDescription = "connection detail" },
@@ -746,10 +799,25 @@ private fun MainScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            ClientTabSwitch(state.tab, strings, onTab)
+            // beta.19 tab lock: the tab owning a live/connecting
+            // connection is the only reachable tab until disconnect.
+            val lockedTab = when (connection) {
+                is ConnectionState.Connecting, is ConnectionState.Probing,
+                is ConnectionState.Connected, is ConnectionState.Reconnecting,
+                is ConnectionState.Disconnecting -> when (connectionMode(connection)) {
+                    TunnelMode.AETHER_ONLY, TunnelMode.AETHER_WINDSCRIBE ->
+                        ClientTab.AETHER
+                    TunnelMode.WINDSCRIBE_TCP, TunnelMode.WINDSCRIBE_AETHER ->
+                        ClientTab.WINDSCRIBE
+                    null -> null
+                }
+                else -> null
+            }
+            val effectiveTab = lockedTab ?: state.tab
+            ClientTabSwitch(effectiveTab, strings, onTab, lockedTab = lockedTab)
             Spacer(Modifier.height(20.dp))
             AnimatedContent(
-                targetState = state.tab,
+                targetState = effectiveTab,
                 transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(160)) },
                 label = "clientTab",
             ) { tab ->
@@ -1658,6 +1726,250 @@ private fun ServerCard(
     }
 }
 
+/** beta.19 internet quality check card (Settings): measures DNS,
+ *  TCP/UDP ping/jitter/loss and every Aether transport with real
+ *  handshakes, grades the network, and offers the best
+ *  protocol+endpoint as a one-tap apply. Blocked while connected
+ *  (clear warning; a live tunnel is never cut to measure). */
+@Composable
+private fun QualityCard(
+    state: UiState,
+    connection: ConnectionState,
+    onQualityStart: () -> Unit,
+    onQualityCancel: () -> Unit,
+    onQualityApply: () -> Unit,
+) {
+    val fa = state.lang != "en"
+    val connected = connection is ConnectionState.Connected ||
+        connection is ConnectionState.Connecting ||
+        connection is ConnectionState.Probing ||
+        connection is ConnectionState.Reconnecting
+    SettingsCard {
+        Column(
+            modifier = Modifier.testTag("quality_card")
+                .semantics { contentDescription = "internet quality card" },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    Icons.Filled.Speed, contentDescription = null,
+                    tint = Color(0xFF14B8A6),
+                )
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    if (fa) "بررسی کیفیت اینترنت" else "Internet quality check",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                if (fa) {
+                    "DNS، پینگ و جیتر TCP/UDP، از دست رفتن بسته و هر پنج " +
+                        "ترنسپورت (MASQUE h2/h3، WireGuard، gool، mim) و " +
+                        "پورت‌های جواب‌داده را روی اینترنت خودت می‌سنجد و " +
+                        "بهترین اتصال را پیشنهاد می‌دهد."
+                } else {
+                    "Measures DNS, TCP/UDP ping, jitter and packet loss, " +
+                        "and all five transports with real handshakes, then " +
+                        "recommends the best connection for your internet."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (connected && !state.qualityRunning) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (fa) {
+                        "الان متصلی؛ اول قطع کن تا اینترنت خام سنجیده شود. " +
+                            "این بررسی اتصال فعال را قطع نمی‌کند."
+                    } else {
+                        "You are connected; disconnect first so the raw " +
+                            "internet is measured. This check never cuts a " +
+                            "live connection."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("quality_connected_warning")
+                        .semantics {
+                            contentDescription = "quality connected warning"
+                        },
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            if (state.qualityRunning) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color(0xFF14B8A6), strokeWidth = 2.dp,
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        when (state.qualityProgress) {
+                            "dns" -> if (fa) "سنجش DNS…" else "Measuring DNS…"
+                            "tcp" -> if (fa) "پینگ TCP…" else "TCP ping…"
+                            "udp" -> if (fa) "پینگ UDP…" else "UDP ping…"
+                            else -> {
+                                val key = state.qualityProgress
+                                    ?.removePrefix("transport:") ?: ""
+                                val label = AetherProtocol.entries
+                                    .firstOrNull { it.key == key }
+                                    ?.let { protocolLabel(it, state.lang) } ?: key
+                                if (fa) "تست ترنسپورت $label…"
+                                else "Testing $label…"
+                            }
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("quality_progress")
+                            .semantics {
+                                contentDescription = "quality progress"
+                            },
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onQualityCancel,
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                        .testTag("quality_cancel_button")
+                        .semantics {
+                            contentDescription = "quality cancel button"
+                        },
+                    shape = RoundedCornerShape(14.dp),
+                ) { Text(if (fa) "لغو بررسی" else "Cancel check") }
+            } else {
+                Button(
+                    onClick = onQualityStart,
+                    modifier = Modifier.fillMaxWidth().height(52.dp)
+                        .testTag("quality_start_button")
+                        .semantics {
+                            contentDescription = "quality start button"
+                        },
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Text(
+                        if (fa) "بررسی کیفیت اینترنت"
+                        else "Check internet quality",
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                }
+            }
+            state.qualityError?.let { error ->
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("quality_error")
+                        .semantics { contentDescription = "quality error" },
+                )
+            }
+            state.qualityReport?.let { report ->
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        if (fa) "کیفیت اینترنت تو: ${report.gradeFa}"
+                        else "Your internet: ${report.gradeEn}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF14B8A6),
+                        modifier = Modifier.testTag("quality_grade")
+                            .semantics { contentDescription = "quality grade" },
+                    )
+                    Chip("${report.score}/100")
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "TCP ${report.tcp.medianMs?.toString() ?: "—"}ms · " +
+                        "jitter ${report.tcp.jitterMs}ms · " +
+                        "TCP loss ${report.tcp.lossPercent}% · " +
+                        "UDP ${report.udp.medianMs?.toString() ?: "—"}ms/" +
+                        "${report.udp.lossPercent}% · " +
+                        "DNS ${report.dns.medianMs?.toString() ?: "—"}ms",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.testTag("quality_numbers")
+                        .semantics { contentDescription = "quality numbers" },
+                )
+                Spacer(Modifier.height(10.dp))
+                report.transports.forEach { t ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth()
+                            .padding(vertical = 3.dp)
+                            .testTag("quality_transport_${t.protocol.key}")
+                            .semantics {
+                                contentDescription =
+                                    "quality transport ${t.protocol.key}"
+                            },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            protocolLabel(t.protocol, state.lang),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            if (t.bestEndpoint != null) {
+                                "${t.bestRttMs?.toInt()}ms · ${t.bestEndpoint} · " +
+                                    "port ${t.portsAnswered.joinToString("/")}"
+                            } else {
+                                if (fa) "جواب نداد" else "no answer"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (t.bestEndpoint != null) {
+                                Color(0xFF14B8A6)
+                            } else {
+                                MaterialTheme.colorScheme.error
+                            },
+                        )
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    if (fa) report.summaryFa else report.summaryEn,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.testTag("quality_summary")
+                        .semantics { contentDescription = "quality summary" },
+                )
+                if (report.recommended != null) {
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = onQualityApply,
+                        enabled = !state.qualityApplied,
+                        modifier = Modifier.fillMaxWidth().height(52.dp)
+                            .testTag("quality_apply_button")
+                            .semantics {
+                                contentDescription = "quality apply button"
+                            },
+                        shape = RoundedCornerShape(16.dp),
+                    ) {
+                        Text(
+                            when {
+                                state.qualityApplied && fa ->
+                                    "پیشنهاد اعمال شد ✓"
+                                state.qualityApplied -> "Recommendation applied ✓"
+                                fa -> "اعمال پیشنهاد: " +
+                                    protocolLabel(
+                                        report.recommended.protocol, "fa",
+                                    )
+                                else -> "Apply: " + protocolLabel(
+                                    report.recommended.protocol, "en",
+                                )
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SettingsScreen(
@@ -1672,6 +1984,9 @@ private fun SettingsScreen(
     onScanCancel: () -> Unit,
     onUseEndpoint: (ScanResult) -> Unit,
     onClearEndpoint: () -> Unit,
+    onQualityStart: () -> Unit = {},
+    onQualityCancel: () -> Unit = {},
+    onQualityApply: () -> Unit = {},
 ) {
     val strings = state.strings
     val context = LocalContext.current
@@ -1757,6 +2072,10 @@ private fun SettingsScreen(
                     )
                 }
             }
+            QualityCard(
+                state, connection, onQualityStart, onQualityCancel,
+                onQualityApply,
+            )
             ScannerCard(
                 state, connection, onScanMode, onScanStart, onScanCancel,
                 onUseEndpoint, onClearEndpoint,

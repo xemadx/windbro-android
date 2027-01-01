@@ -69,6 +69,7 @@ class TunnelTrafficTest {
         attempts: String? = null,
         mockIp: String? = null,
         mockPort: Int = 0,
+        watchdog: Boolean = false,
     ) {
         context.sendBroadcast(
             Intent("app.windbro.TEST_TUNNEL_START")
@@ -86,6 +87,7 @@ class TunnelTrafficTest {
                 .putExtra("attempts", attempts)
                 .putExtra("mock_ip", mockIp)
                 .putExtra("mock_port", mockPort)
+                .putExtra("watchdog", watchdog)
         )
     }
 
@@ -140,12 +142,12 @@ class TunnelTrafficTest {
     }
 
     /** Other-app TCP warp=on + raw UDP 2/2 through the TUN. */
-    private fun assertAetherProbeFlows(label: String): String {
+    private fun assertAetherProbeFlows(label: String, light: Boolean = false): String {
         val deadline = System.currentTimeMillis() + 180_000
         var lastResult: String? = null
         while (System.currentTimeMillis() < deadline) {
             val host = freshHost()
-            if (!launchProbe(host, host, "aether")) {
+            if (!launchProbe(host, host, if (light) "aether_light" else "aether")) {
                 lastResult = "trafficprobe app not installed/launchable"
                 Thread.sleep(3_000)
                 continue
@@ -982,5 +984,186 @@ class TunnelTrafficTest {
             store.clearEndpoint()
             flushEvidence("auto-scan.txt")
         }
+    }
+
+    /** beta.19 stability proof, exactly as ordered: MASQUE
+     *  HTTP/2 (auto-scan, real production path, real watchdog)
+     *  stays connected for 4 continuous minutes with other-app
+     *  traffic every 30s; the exit IP at start/middle/end is the
+     *  same, the session start time never moves, and diagnostics
+     *  contain NO watchdog reconnect and NO IP change. */
+    @Test fun masqueH2StabilityFourMinutesNoReconnectSameIp() {
+        val store = Store(context)
+        store.aetherProtocol = AetherProtocol.MASQUE_H2
+        store.clearEndpoint()
+        val diagMarker = "stability-marker-${System.nanoTime()}"
+        Store(context).appendDiagnostic(diagMarker)
+        val connectStarted = System.currentTimeMillis()
+        startTunnel(
+            mode = "aether_only", protocol = "masque_h2",
+            watchdog = true,
+        )
+        val connected = waitConnected(300_000)
+        val connectMs = System.currentTimeMillis() - connectStarted
+        assertTrue(connected.mode == TunnelMode.AETHER_ONLY)
+        val sessionIp = connected.publicIp
+        val sinceMs = connected.sinceMs
+        recordEvidence(
+            "STABILITY_START protocol=masque_h2 ip=$sessionIp " +
+                "connect_ms=$connectMs since=$sinceMs"
+        )
+        val startProbe = assertAetherProbeFlows("STABILITY start")
+        recordEvidence("STABILITY_PROBE t=0 ip=$sessionIp $startProbe")
+        val stabilityStarted = System.currentTimeMillis()
+        var middleIp: String? = null
+        var probes = 1
+        // 4 minutes, other-app traffic every ~30s.
+        while (System.currentTimeMillis() - stabilityStarted < 240_000) {
+            Thread.sleep(30_000)
+            val state = TunnelBus.state.value
+            assertTrue(
+                "must stay Connected with no reconnect, state=$state",
+                state is ConnectionState.Connected,
+            )
+            val now = state as ConnectionState.Connected
+            assertTrue(
+                "session IP changed $sessionIp -> ${now.publicIp}",
+                now.publicIp == sessionIp,
+            )
+            assertTrue(
+                "session restarted (since $sinceMs -> ${now.sinceMs})",
+                now.sinceMs == sinceMs,
+            )
+            val probe = assertAetherProbeFlows("STABILITY periodic", light = true)
+            probes++
+            val exit = Regex("EXIT=([^ ]+)").find(probe)?.groupValues?.get(1)
+            assertTrue(
+                "other-app exit IP changed $sessionIp -> $exit",
+                exit == sessionIp,
+            )
+            val elapsedS = (System.currentTimeMillis() - stabilityStarted) / 1000
+            if (elapsedS in 100..160) middleIp = exit
+            recordEvidence(
+                "STABILITY_PROBE t=${elapsedS}s ip=$exit " +
+                    "trace_ms=${Regex("TRACE_MS=([^ ]+)").find(probe)?.groupValues?.get(1)} " +
+                    "udp_ms=${Regex("UDP_MS=([^ ]+)").find(probe)?.groupValues?.get(1)}"
+            )
+        }
+        val endProbe = assertAetherProbeFlows("STABILITY end")
+        val endIp = Regex("EXIT=([^ ]+)").find(endProbe)?.groupValues?.get(1)
+        val durationS = (System.currentTimeMillis() - stabilityStarted) / 1000
+        recordEvidence(
+            "STABILITY_RESULT protocol=masque_h2 duration_s=$durationS " +
+                "probes=$probes ip_start=$sessionIp ip_middle=$middleIp " +
+                "ip_end=$endIp connect_ms=$connectMs end_probe=$endProbe"
+        )
+        assertTrue("duration ${durationS}s < 240s", durationS >= 240)
+        assertTrue("end IP $endIp != start $sessionIp", endIp == sessionIp)
+        val newDiag = diagnosticsSince(diagMarker).joinToString("\n")
+        val reconnects = newDiag.lineSequence().count {
+            it.contains("watchdog") && it.contains("reconnect")
+        }
+        val ipChanges = newDiag.lineSequence().count {
+            it.contains("rotated exit") || it.contains("exit IP changed")
+        }
+        recordEvidence(
+            "STABILITY_WATCHDOG reconnect_lines=$reconnects " +
+                "ip_change_lines=$ipChanges"
+        )
+        newDiag.lineSequence()
+            .filter { it.contains("watchdog") || it.contains("auto-scan") }
+            .forEach { recordEvidence("STABILITY_LOG $it") }
+        flushEvidence("stability-masque-h2.txt")
+        assertTrue("watchdog reconnected during stability: $reconnects", reconnects == 0)
+        assertTrue("IP changed during stability: $ipChanges", ipChanges == 0)
+        stopTunnelAndWait()
+    }
+
+    /** beta.19: kill the Aether leg mid-session (simulated
+     *  process death) in the reverse chain; the watchdog must
+     *  reconnect the SAME chain (same Windscribe mock host, same
+     *  endpoint/combo) by itself -- no manual off/on -- and real
+     *  other-app traffic must flow again. */
+    @Test fun reverseKillAetherLegAutoReconnectsSameChain() {
+        val endpoint = shell("cat /sdcard/Download/reverse-mock.txt")
+            .trim().split(Regex("\\s+"))
+        assertTrue(
+            "reverse mock endpoint missing: $endpoint",
+            endpoint.size == 2 && endpoint[1].toIntOrNull() != null,
+        )
+        startTunnel(
+            mode = "aether_windscribe", protocol = "masque_h2",
+            mockIp = endpoint[0], mockPort = endpoint[1].toInt(),
+            watchdog = true,
+        )
+        val connected = waitConnected(300_000)
+        assertTrue(connected.mode == TunnelMode.AETHER_WINDSCRIBE)
+        recordEvidence(
+            "KILLTEST_START exit=${connected.publicIp} mode=${connected.mode}"
+        )
+        // Simulate the Aether process dying.
+        context.startService(
+            Intent(context, TunnelService::class.java)
+                .setAction(TunnelService.ACTION_TEST_KILL_AETHER)
+        )
+        var sawReconnecting = false
+        val deadline = System.currentTimeMillis() + 240_000
+        var recovered: ConnectionState.Connected? = null
+        while (System.currentTimeMillis() < deadline) {
+            when (val state = TunnelBus.state.value) {
+                is ConnectionState.Reconnecting -> sawReconnecting = true
+                is ConnectionState.Connected -> if (sawReconnecting) {
+                    recovered = state
+                    break
+                }
+                is ConnectionState.Failed ->
+                    fail("auto-reconnect failed: ${state.message}")
+                else -> Unit
+            }
+            Thread.sleep(500)
+        }
+        recordEvidence(
+            "KILLTEST_RESULT saw_reconnecting=$sawReconnecting " +
+                "recovered=${recovered != null} exit=${recovered?.publicIp} " +
+                "mode=${recovered?.mode}"
+        )
+        assertTrue("watchdog never showed Reconnecting", sawReconnecting)
+        assertTrue("watchdog did not auto-reconnect", recovered != null)
+        assertTrue(recovered!!.mode == TunnelMode.AETHER_WINDSCRIBE)
+        // Real other-app traffic through the recovered chain.
+        shell("logcat -c")
+        var flowed = false
+        val trafficDeadline = System.currentTimeMillis() + 120_000
+        while (System.currentTimeMillis() < trafficDeadline && !flowed) {
+            val host = freshHost()
+            val httpsHost = freshHost()
+            if (!launchProbe(host, httpsHost, "tcp")) {
+                Thread.sleep(3_000)
+                continue
+            }
+            val attemptDeadline = System.currentTimeMillis() + 45_000
+            while (System.currentTimeMillis() < attemptDeadline) {
+                val log = shell("logcat -d -s BadbanProbe:I *:S")
+                val line = log.lineSequence().lastOrNull { it.contains(host) }
+                if (line != null) {
+                    if (line.contains("AUTH=true") &&
+                        line.contains("CONNECT=$httpsHost:443")
+                    ) {
+                        recordEvidence("KILLTEST_TRAFFIC $line")
+                        flowed = true
+                    }
+                    break
+                }
+                Thread.sleep(1_000)
+            }
+            if (!flowed) Thread.sleep(3_000)
+        }
+        diagnosticsSince("watchdog reverse")
+            .filter { it.contains("watchdog") }
+            .takeLast(16)
+            .forEach { recordEvidence("KILLTEST_LOG $it") }
+        flushEvidence("stability-kill-reconnect.txt")
+        assertTrue("traffic did not flow after auto-reconnect", flowed)
+        stopTunnelAndWait()
     }
 }

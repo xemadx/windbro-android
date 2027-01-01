@@ -106,8 +106,18 @@ class Store(context: Context) {
     fun appendDiagnostic(line: String) {
         runCatching {
             val file = diagnosticsFile()
-            if (file.length() > 256 * 1024) file.delete()
-            file.appendText(Redact.text(line) + "\n")
+            // beta.19: every diagnostic line carries a timestamp so
+            // a drop / IP change can be placed in time, and
+            // rotation keeps the tail instead of deleting the
+            // whole history (the cause of a drop must survive).
+            if (file.length() > 256 * 1024) {
+                val tail = file.readText().takeLast(128 * 1024)
+                file.writeText(tail.substringAfter("\n", tail))
+            }
+            val stamp = java.text.SimpleDateFormat(
+                "yyyy-MM-dd HH:mm:ss", java.util.Locale.US,
+            ).format(java.util.Date())
+            file.appendText("[$stamp] " + Redact.text(line) + "\n")
         }
     }
 
