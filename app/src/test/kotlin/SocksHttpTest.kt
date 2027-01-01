@@ -71,14 +71,17 @@ class SocksHttpTest {
         val mim = AetherPolicy.buildSmartAttempts(
             AetherProtocol.MIM, scan[0], scanEndpoints = scan,
         )
-        // Best endpoint first (proven default combo), then a
-        // different scanned gateway per escalation step: a dead
-        // gateway / pin mismatch is never retried six times.
+        // beta.19: best endpoint first (proven default combo),
+        // then the SAME best endpoint with gfw+fragment (the
+        // scanned gateway gets a full chance before rotation --
+        // the MASQUE HTTP/2 fix), then rotation per step.
         assertEquals(scan[0], mim[0].endpoint)
         assertEquals(null, mim[0].noize)
-        assertEquals(scan[1], mim[1].endpoint)
-        assertEquals(scan[2], mim[2].endpoint)
-        assertEquals(scan[0], mim[3].endpoint)
+        assertEquals(scan[0], mim[1].endpoint)
+        assertEquals("gfw", mim[1].noize)
+        assertEquals(true, mim[1].fragment)
+        assertEquals(scan[1], mim[2].endpoint)
+        assertEquals(scan[2], mim[3].endpoint)
         assertTrue(mim.map { it.endpoint }.distinct().size == 3)
         // No scan list (manual pin): every attempt stays pinned.
         val manual = AetherPolicy.buildSmartAttempts(
@@ -90,6 +93,8 @@ class SocksHttpTest {
             AetherProtocol.MASQUE_H3, scan[0],
             scanEndpoints = listOf("garbage", scan[1]),
         )
-        assertEquals(scan[1], filtered[0].endpoint)
+        // Best scanned endpoint stays first; garbage dropped.
+        assertEquals(scan[0], filtered[0].endpoint)
+        assertTrue(filtered.none { it.endpoint == "garbage" })
     }
 }
