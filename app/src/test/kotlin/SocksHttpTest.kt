@@ -93,8 +93,8 @@ class SocksHttpTest {
             AetherProtocol.MASQUE_H3, scan[0],
             scanEndpoints = listOf("garbage", scan[1]),
         )
-        // Best scanned endpoint stays first; garbage dropped.
-        assertEquals(scan[0], filtered[0].endpoint)
+        // Garbage dropped; first valid scanned endpoint first.
+        assertEquals(scan[1], filtered[0].endpoint)
         assertTrue(filtered.none { it.endpoint == "garbage" })
     }
 }
