@@ -837,9 +837,15 @@ class WindBroUiTest {
         // Selected card shows the load badge.
         composeRule.onNodeWithTag("selected_server_card").performScrollTo()
             .assertIsDisplayed()
-        composeRule.onAllNodes(
-            androidx.compose.ui.test.hasTestTag("server_load_badge")
-        ).onFirst().assertIsDisplayed()
+        // Both tab pages stay composed, so the first badge in the
+        // semantics tree may be the off-screen reverse row; scroll
+        // to it / assert existence, the screenshot proves display.
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("server_load_badge")
+            ).fetchSemanticsNodes().isNotEmpty()
+        )
+        composeRule.onNodeWithText("23٪").assertIsDisplayed()
         screenshot("02j-selected-server-load-badge")
         // Server list rows show load badges.
         composeRule.onNodeWithTag("selected_server_card").performClick()
