@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -825,5 +826,30 @@ class WindBroUiTest {
         composeRule.onNodeWithText("پیشنهاد اعمال شد", substring = true)
             .assertIsDisplayed()
         screenshot("11i-quality-check-applied")
+    }
+
+    /** beta.20 server load badge: minimal bars + percent in the
+     *  server list and on the selected-server card. */
+    @Test
+    fun serverLoadBadgeInListAndSelectedCard() {
+        launch()
+        login()
+        // Selected card shows the load badge.
+        composeRule.onNodeWithTag("selected_server_card").performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onAllNodes(
+            androidx.compose.ui.test.hasTestTag("server_load_badge")
+        ).onFirst().assertIsDisplayed()
+        screenshot("02j-selected-server-load-badge")
+        // Server list rows show load badges.
+        composeRule.onNodeWithTag("selected_server_card").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("server_list").assertIsDisplayed()
+        assertTrue(
+            composeRule.onAllNodes(
+                androidx.compose.ui.test.hasTestTag("server_load_badge")
+            ).fetchSemanticsNodes().size >= 3
+        )
+        screenshot("04d-servers-load-badges")
     }
 }

@@ -42,6 +42,48 @@ class ApiParsingTest {
         assertEquals("ams-010.windscribe.com", list[0].hosts[0].hostname)
     }
 
+    @Test fun serverListLoadPercent() {
+        // Group "health" wins (official app load %).
+        val grouped = JSONArray("""[{
+            "name": "Netherlands", "country_code": "NL",
+            "groups": [{"id": 1, "city": "Amsterdam", "nick": "Canal",
+                        "pro": 0, "health": 23,
+                        "hosts": [{"hostname": "ams-001.windscribe.com",
+                                   "weight": 10, "health": 90}]}]
+        }]""")
+        assertEquals(23, ApiParsing.parseServerList(grouped)[0].loadPercent)
+        // Host health mean when the group has none.
+        val hosted = JSONArray("""[{
+            "name": "Germany", "country_code": "DE",
+            "groups": [{"id": 2, "city": "Frankfurt", "nick": "Castle",
+                        "pro": 0,
+                        "hosts": [
+                          {"hostname": "fra-001.windscribe.com",
+                           "weight": 10, "health": 40},
+                          {"hostname": "fra-002.windscribe.com",
+                           "weight": 5, "health": 60}]}]
+        }]""")
+        assertEquals(50, ApiParsing.parseServerList(hosted)[0].loadPercent)
+        // No load data anywhere: null, never fabricated.
+        val none = JSONArray("""[{
+            "name": "France", "country_code": "FR",
+            "groups": [{"id": 3, "city": "Paris", "nick": "Seine",
+                        "pro": 0,
+                        "hosts": [{"hostname": "par-001.windscribe.com",
+                                   "weight": 10}]}]
+        }]""")
+        assertEquals(null, ApiParsing.parseServerList(none)[0].loadPercent)
+        // Out-of-range values are dropped, not clamped into lies.
+        val bogus = JSONArray("""[{
+            "name": "Spain", "country_code": "ES",
+            "groups": [{"id": 4, "city": "Madrid", "nick": "Sol",
+                        "pro": 0, "health": 900,
+                        "hosts": [{"hostname": "mad-001.windscribe.com",
+                                   "weight": 10}]}]
+        }]""")
+        assertEquals(null, ApiParsing.parseServerList(bogus)[0].loadPercent)
+    }
+
     @Test fun credentialsMustBeBase64() {
         val good = JSONObject()
             .put("username", Base64.getEncoder().encodeToString("user".toByteArray()))

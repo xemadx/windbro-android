@@ -347,6 +347,7 @@ class Store(context: Context) {
         val value = listOf(
             center.id.toString(), center.countryCode, center.countryName,
             center.city, center.nick, if (center.proOnly) "1" else "0", hosts,
+            center.loadPercent?.toString() ?: "",
         ).joinToString("\u0001")
         prefs.edit().putString(KEY_SELECTED, value).apply()
     }
@@ -354,7 +355,7 @@ class Store(context: Context) {
     fun loadSelected(): DataCenter? {
         val raw = prefs.getString(KEY_SELECTED, null) ?: return null
         val parts = raw.split("\u0001")
-        if (parts.size != 7) return null
+        if (parts.size !in 7..8) return null
         val hosts = parts[6].split("\n").mapNotNull { line ->
             val bits = line.split("|")
             val host = bits.getOrNull(0)?.let { Validation.validateProxyHostname(it) }
@@ -370,6 +371,8 @@ class Store(context: Context) {
             nick = Validation.cleanDisplay(parts[4], 80),
             proOnly = parts[5] == "1",
             hosts = hosts,
+            loadPercent = parts.getOrNull(7)?.toIntOrNull()
+                ?.takeIf { it in 0..100 },
         )
     }
 

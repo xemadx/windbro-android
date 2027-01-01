@@ -18,7 +18,7 @@ that connects.
 
 ## Version
 
-- App: **2.0.0-beta.19** (versionCode 20019), branch `compose-redesign`
+- App: **2.0.0-beta.20** (versionCode 20020), branch `compose-redesign`
 - Engine: **sing-box 1.14.11** `libbox.aar`, built in CI from the
   official source at the pinned release tag/commit (`dd41fd809165ededc39f55d8017713cc7a223b30`),
   NDK 28, Go 1.25.5, `android/arm64` + `android/amd64`. No prebuilt AAR
@@ -29,6 +29,14 @@ that connects.
 - Signing: debug/test key unless `KEYSTORE_PATH`/`KEYSTORE_PASSWORD`
   secrets are configured. That is fine for personal sideloading, it is
   **not** a production signing identity.
+
+## beta.20 — server load badge (beta)
+
+- Minimal three-bars + percent load badge (green/amber/red) in
+  the server list, on the selected-server card and on the
+  reverse-chain server row, from the API `health` field when the
+  payload carries it; hidden when it does not (no fabricated
+  numbers). Upgrade beta.19 -> beta.20 proven in the emulator.
 
 ## beta.19 — stability, MASQUE HTTP/2, tab lock, quality check (beta)
 

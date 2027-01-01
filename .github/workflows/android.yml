@@ -116,12 +116,12 @@ jobs:
         run: |
           mkdir -p dist
           ls -lh app/build/outputs/apk/release/
-          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.19-arm64-v8a.apk
-          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.19-x86_64.apk
+          cp app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/Badban-2.0.0-beta.20-arm64-v8a.apk
+          cp app/build/outputs/apk/release/app-x86_64-release.apk dist/Badban-2.0.0-beta.20-x86_64.apk
           cp app/libs/libbox.aar.sha256 dist/libbox.aar.sha256 || true
           echo "== libaether.so inside APKs (unmodified Aether v2.5.0, AGPL-3.0)"
-          unzip -l dist/Badban-2.0.0-beta.19-arm64-v8a.apk | grep libaether.so
-          unzip -l dist/Badban-2.0.0-beta.19-x86_64.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.20-arm64-v8a.apk | grep libaether.so
+          unzip -l dist/Badban-2.0.0-beta.20-x86_64.apk | grep libaether.so
           cd dist
           sha256sum Badban-*.apk | tee SHA256SUMS
           ls -lh
@@ -138,7 +138,7 @@ jobs:
           BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
           echo "build-tools: $BT"
           EXPECTED_CERT="4f3efe0719fe308a9698d64fad9fad755a46f2ffc2733be4b835028f944945fc"
-          for apk in dist/Badban-2.0.0-beta.19-arm64-v8a.apk dist/Badban-2.0.0-beta.19-x86_64.apk; do
+          for apk in dist/Badban-2.0.0-beta.20-arm64-v8a.apk dist/Badban-2.0.0-beta.20-x86_64.apk; do
             echo "== $apk"
             "$BT/apksigner" verify --min-sdk-version 21 --verbose --print-certs "$apk" | tee /tmp/apksigner.txt
             grep -qi "Verified using v1 scheme.*true" /tmp/apksigner.txt
@@ -146,13 +146,13 @@ jobs:
             grep -qi "Verified using v3 scheme.*true" /tmp/apksigner.txt
             grep -qi "$EXPECTED_CERT" /tmp/apksigner.txt
             "$BT/aapt2" dump badging "$apk" | tee /tmp/badging.txt
-            grep -q "package: name='app.windbro' versionCode='20019' versionName='2.0.0-beta.19'" /tmp/badging.txt
+            grep -q "package: name='app.windbro' versionCode='20020' versionName='2.0.0-beta.20'" /tmp/badging.txt
             grep -q "minSdkVersion:'26'" /tmp/badging.txt
             grep -q "targetSdkVersion:'35'" /tmp/badging.txt
             "$BT/zipalign" -c -v 4 "$apk" | tail -3
           done
-          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.19-arm64-v8a.apk | grep -q "native-code: 'arm64-v8a'"
-          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.19-x86_64.apk | grep -q "native-code: 'x86_64'"
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.20-arm64-v8a.apk | grep -q "native-code: 'arm64-v8a'"
+          "$BT/aapt2" dump badging dist/Badban-2.0.0-beta.20-x86_64.apk | grep -q "native-code: 'x86_64'"
           echo "release APK verification OK: v1+v2+v3, fixed cert, package/version/sdk/abi, zipalign"
 
       - name: Upload APK artifact
@@ -278,4 +278,4 @@ jobs:
             --repo "$GITHUB_REPOSITORY" \
             --prerelease \
             --title "Badban Android $GITHUB_REF_NAME (beta)" \
-            --notes "Badban Android beta.19 (BETA): stability first. Root causes fixed: (1) the watchdog tore the tunnel down after only 2 failed probes (~35s) and could change the exit IP / force a manual off-on after a few minutes -- now transient failures ride out on the SAME tunnel for ~3 minutes of consecutive two-target probe failures, the session IP is pinned (provider rotation is logged, never reconnected for), there is no mid-session fallback/reselect, and a genuinely dead leg auto-reconnects the SAME host/endpoint/combo/chain showing Reconnecting. (2) MASQUE HTTP/2 waited minutes with no error: each smart attempt was killed at 30s before the core 45s startup budget and rotated endpoint every time -- now the first attempts stay on the best scanned endpoint with a full deadline, the whole ladder has a hard time budget with elapsed/budget shown, and failure is a clear Persian error box naming the next step (MASQUE HTTP/3 / quality check / reverse combination). Tab lock: while connected/connecting on one tab the opposite tab is dimmed and disabled until disconnect. New Settings tool: internet quality check (DNS, TCP/UDP ping/jitter/loss, all five transports + ports answered, grade and one-tap apply of the best protocol+endpoint; blocked with a clear warning while connected, never cuts a live tunnel). Timestamped diagnostics with cause of every drop/IP observation. Emulator proof: MASQUE HTTP/2 4-minute stability with other-app traffic every 30s, same IP start/middle/end, zero watchdog reconnects; killed Aether leg auto-reconnects the same reverse chain with traffic; all five protocols + reverse chain traffic; tab lock both directions; quality report/apply; error box; upgrade published beta.18 -> beta.19 + fresh install; v1+v2+v3 signing verified pre-publish. Install over beta.18 without uninstalling; disconnect VPN first. Aether v2.5.0 unmodified separate process, AGPL-3.0, hash-verified in CI."
+            --notes "Badban Android beta.20 (BETA): server load badge like the official app -- minimal three bars + percent (green empty, amber busy, red crowded) in the server list, on the selected-server card and on the reverse-chain server row, from the API health field when the payload carries it; no fabricated number when it does not. Everything from beta.19 included: stability-first watchdog (pinned session IP, no periodic reconnect/reselect/fallback, same-chain auto-reconnect), MASQUE HTTP/2 bounded connect + Persian error box, tab lock while connected, internet quality check in Settings, timestamped diagnostics. Emulator proof: load badges in list + selected card screenshots, 4-minute MASQUE HTTP/2 stability same IP zero reconnects, killed-leg same-chain reconnect, all five protocols + reverse chain traffic, tab lock, quality report/apply, upgrade published beta.19 -> beta.20 + fresh install, v1+v2+v3 signing verified pre-publish. Install over beta.19 without uninstalling; disconnect VPN first. Aether v2.5.0 unmodified separate process, AGPL-3.0, hash-verified in CI."

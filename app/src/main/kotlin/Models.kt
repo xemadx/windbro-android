@@ -10,6 +10,9 @@ data class DataCenter(
     val nick: String,
     val proOnly: Boolean,
     val hosts: List<ProxyHost>,
+    /** Server load 0..100 from the API ("health"), null when the
+     *  API payload carries no load data -- never fabricated. */
+    val loadPercent: Int? = null,
 ) {
     val key: String get() = "$countryCode|$city|$nick|${hosts.firstOrNull()?.hostname ?: ""}"
     val title: String get() = listOf(city, nick).filter { it.isNotBlank() }.joinToString(" · ")

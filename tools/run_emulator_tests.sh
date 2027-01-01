@@ -43,7 +43,7 @@ adb install -r trafficprobe/build/outputs/apk/debug/trafficprobe-debug.apk || ex
 adb shell appops set app.windbro ACTIVATE_VPN allow || true
 adb shell appops get app.windbro ACTIVATE_VPN || true
 
-# --- beta.17/beta.18/beta.19 reverse tests (all five protocols): public mock Windscribe endpoint.
+# --- beta.17/beta.18/beta.20 reverse tests (all five protocols): public mock Windscribe endpoint.
 # The reverse chain dials Windscribe THROUGH WARP, so the mock
 # must be reachable from the internet: run it on this runner and
 # expose raw TCP via a pinggy SSH tunnel. The
@@ -102,11 +102,11 @@ fi
 echo "logcat clean: no FATAL EXCEPTION / ANR for app.windbro"
 if [ $TEST_STATUS -ne 0 ]; then exit $TEST_STATUS; fi
 
-# --- Signed release APK: fresh install + upgrade chain (beta.19).
+# --- Signed release APK: fresh install + upgrade chain (beta.20).
 # Regression test for "App not installed" (beta.15 on a real phone):
-# install the REAL published beta.18 (the build on Emad's phone),
-# upgrade to this beta.19 build, launch, then fresh install
-# beta.19 and launch again.
+# install the REAL published beta.19 (the build on Emad's phone),
+# upgrade to this beta.20 build, launch, then fresh install
+# beta.20 and launch again.
 # Every step must succeed.
 if [ -z "${BADBAN_KEYSTORE_B64:-}" ]; then echo "keystore secret missing"; exit 1; fi
 echo "$BADBAN_KEYSTORE_B64" | base64 -d > /tmp/badban.p12
@@ -133,21 +133,21 @@ launch_app() {
 }
 
 adb uninstall app.windbro || true
-curl -fL --retry 3 -o /tmp/badban-beta18.apk \
-  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.18/Badban-2.0.0-beta.18-x86_64.apk \
-  || { echo "beta.18 download failed"; exit 1; }
-adb install /tmp/badban-beta18.apk || { echo "beta.18 INSTALL FAILED"; exit 1; }
+curl -fL --retry 3 -o /tmp/badban-beta19.apk \
+  https://github.com/xemadx/windbro-android/releases/download/v2.0.0-beta.19/Badban-2.0.0-beta.19-x86_64.apk \
+  || { echo "beta.19 download failed"; exit 1; }
+adb install /tmp/badban-beta19.apk || { echo "beta.19 INSTALL FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-adb install -r "$APK" || { echo "UPGRADE beta.18 -> beta.19 FAILED"; exit 1; }
+adb install -r "$APK" || { echo "UPGRADE beta.19 -> beta.20 FAILED"; exit 1; }
 adb shell dumpsys package app.windbro | grep -m1 versionCode
-echo "upgrade beta.18 -> beta.19 (real published beta.18) OK"
+echo "upgrade beta.19 -> beta.20 (real published beta.19) OK"
 launch_app
-adb exec-out screencap -p > screenshots/15-release-beta19-after-upgrade.png || true
+adb exec-out screencap -p > screenshots/15-release-beta20-after-upgrade.png || true
 echo "signed release APK upgrade chain + launch OK"
 adb uninstall app.windbro || true
 adb install "$APK" || { echo "FRESH INSTALL FAILED"; exit 1; }
 launch_app
-adb exec-out screencap -p > screenshots/16-release-beta19-fresh.png || true
+adb exec-out screencap -p > screenshots/16-release-beta20-fresh.png || true
 adb install -r "$APK" || { echo "UPGRADE REINSTALL FAILED"; exit 1; }
 launch_app
 echo "signed release APK fresh install + launch + upgrade reinstall OK"

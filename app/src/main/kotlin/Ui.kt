@@ -1016,6 +1016,10 @@ private fun ReverseCombinedCard(
                                         .onSurfaceVariant,
                                 )
                             }
+                            selected.loadPercent?.let { load ->
+                                ServerLoadBadge(load)
+                                Spacer(Modifier.width(8.dp))
+                            }
                             state.pings[selected.key]?.let { ping ->
                                 Text(
                                     "$ping ${strings.ms}",
@@ -1132,6 +1136,10 @@ private fun WindscribeTab(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                selected.loadPercent?.let { load ->
+                    ServerLoadBadge(load)
+                    Spacer(Modifier.width(8.dp))
                 }
                 state.pings[selected.key]?.let { ping ->
                     Text(
@@ -1647,6 +1655,58 @@ private fun SectionTitle(text: String) {
     )
 }
 
+/** beta.20 minimal server-load badge, like the official app:
+ *  three ascending bars + percent. Green = empty, amber = busy,
+ *  red = crowded. Rendered only when the API gave real load
+ *  data (DataCenter.loadPercent != null). */
+@Composable
+private fun ServerLoadBadge(loadPercent: Int) {
+    val color = when {
+        loadPercent < 50 -> Color(0xFF0D9488)
+        loadPercent < 75 -> Color(0xFFD97706)
+        else -> Color(0xFFDC2626)
+    }
+    val filled = when {
+        loadPercent < 34 -> 1
+        loadPercent < 67 -> 2
+        else -> 3
+    }
+    Row(
+        verticalAlignment = Alignment.Bottom,
+        modifier = Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .background(color.copy(alpha = 0.12f))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("server_load_badge")
+            .semantics {
+                contentDescription = "server load $loadPercent percent"
+            },
+    ) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            listOf(5, 8, 11).forEachIndexed { index, height ->
+                Box(
+                    Modifier.width(3.dp).height(height.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(
+                            if (index < filled) color
+                            else color.copy(alpha = 0.25f)
+                        )
+                )
+            }
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            "$loadPercent٪",
+            color = color,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+        )
+    }
+}
+
 @Composable
 private fun ServerCard(
     state: UiState,
@@ -1688,6 +1748,10 @@ private fun ServerCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            center.loadPercent?.let { load ->
+                ServerLoadBadge(load)
+                Spacer(Modifier.width(8.dp))
             }
             Chip(if (center.proOnly) strings.pro else strings.free)
             Spacer(Modifier.width(8.dp))

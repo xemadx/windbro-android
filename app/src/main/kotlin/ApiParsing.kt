@@ -18,6 +18,14 @@ object ApiParsing {
 
     private fun asString(v: Any?): String? = v as? String
 
+    /** Load percent from any of the field names Windscribe uses
+     *  across serverlist flavours ("health" in the official app,
+     *  0..100, lower is emptier). */
+    private fun loadOf(obj: JSONObject): Long? =
+        listOf("health", "load", "capacity", "utilization")
+            .firstNotNullOfOrNull { asLong(obj.opt(it)) }
+            ?.takeIf { it in 0..100 }
+
     fun parseAuthToken(data: JSONObject): AuthToken {
         val captcha = (data.opt("captcha") as? JSONObject)?.let { cap ->
             val background = asString(cap.opt("background")) ?: ""
@@ -101,6 +109,7 @@ object ApiParsing {
             for (gi in 0 until groups.length()) {
                 val group = groups.opt(gi) as? JSONObject ?: continue
                 val hosts = mutableListOf<ProxyHost>()
+                val hostLoads = mutableListOf<Long>()
                 (group.opt("hosts") as? JSONArray)?.let { rawHosts ->
                     if (rawHosts.length() > 64) {
                         throw ApiException.InvalidResponse("too many hosts in a group")
@@ -111,6 +120,7 @@ object ApiParsing {
                         // Hosts that fail validation are dropped, never used.
                         Validation.validateProxyHostname(hostname)?.let { valid ->
                             hosts += ProxyHost(valid, asLong(raw.opt("weight")) ?: 1L)
+                            loadOf(raw)?.let { hostLoads += it }
                         }
                     }
                 }
@@ -127,6 +137,15 @@ object ApiParsing {
                     nick = Validation.cleanDisplay(asString(group.opt("nick")) ?: "", 80),
                     proOnly = premiumOnly || (asLong(group.opt("pro")) ?: 0L) != 0L,
                     hosts = trimmed,
+                    // beta.20 server load: group "health" (the
+                    // official app's load %) when present, else the
+                    // mean host health, else location health, else
+                    // null (badge hidden, no fabricated number).
+                    loadPercent = (loadOf(group)
+                        ?: hostLoads.takeIf { it.isNotEmpty() }
+                            ?.average()?.toLong()
+                        ?: loadOf(loc))
+                        ?.toInt()?.coerceIn(0, 100),
                 )
                 if (out.size > 2000) throw ApiException.InvalidResponse("too many data centers")
             }
