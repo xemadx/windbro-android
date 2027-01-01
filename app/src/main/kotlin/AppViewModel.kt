@@ -331,9 +331,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             // Emulator UI test only: deterministic sample report.
             qualityJob = viewModelScope.launch {
                 kotlinx.coroutines.delay(400)
-                val dns = QualitySample("dns", listOf(38, 44, 41), 5)
-                val tcp = QualitySample("tcp", listOf(52, 58, 55, 61, 54), 12)
-                val udp = QualitySample("udp", listOf(49, 53, 51), 8)
+                val dns = QualitySample("dns", listOf(38, 44, 41), 3)
+                val tcp = QualitySample("tcp", listOf(52, 58, 55, 61, 54), 5)
+                val udp = QualitySample("udp", listOf(49, 53, 51), 3)
                 val transports = listOf(
                     TransportQuality(
                         AetherProtocol.MASQUE_H2, "162.159.198.2:443", 57.0,
